@@ -2,8 +2,6 @@
 
 # EnrichmentPrompt API
 
-**Model / metadata:** [EnrichmentPrompt](../EnrichmentPrompt.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Prompt

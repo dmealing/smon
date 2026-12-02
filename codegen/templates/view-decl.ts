@@ -7,16 +7,19 @@
 // attempt DDL (the SQL view is created/owned by migrate-ts). Both hosts emit the
 // SAME declaration shape, so it lives here once (extracted from projection-decl).
 
-import { code, imp, joinCode, type Code } from "@metaobjectsdev/codegen-ts/engine";
+import { frag, importName, type Frag, type TsImport } from "@metaobjectsdev/codegen-ts/engine";
+import { TsWriter } from "@metaobjectsdev/codegen-ts/engine";
 import { dialectModule } from "@metaobjectsdev/codegen-ts/engine";
 import type { Dialect } from "@metaobjectsdev/codegen-ts/engine";
 import {
   type MetaField, FIELD_SUBTYPE_OBJECT, FIELD_ATTR_OBJECT_REF,
 } from "@metaobjectsdev/metadata";
 import type { ColumnNamingStrategy } from "@metaobjectsdev/codegen-ts/engine";
-import { mapColumnType, type EnumIntCustomType } from "@metaobjectsdev/codegen-ts/engine";
-import { renderEnumIntCustomType } from "./enum-int-codec.js";
+import { mapColumnType, DURATION_COLUMN_FN, type EnumIntCustomType } from "@metaobjectsdev/codegen-ts/engine";
+import { writeEnumIntCustomType } from "./enum-int-codec.js";
+import { writeDurationCustomType } from "./duration-wire-helper.js";
 import { zodTypeFor } from "./field-meta.js";
+import { inlineObjectLiteral } from "./drizzle-schema.js";
 import { columnExpr, type ObjectNames } from "@metaobjectsdev/codegen-ts/engine";
 
 export interface ViewDeclOpts {
@@ -25,7 +28,8 @@ export interface ViewDeclOpts {
   /** Drives the timestamp column TS type (Date vs string) in the view declaration. */
   readonly timestampMode: "date" | "string";
   /**
-   * Int-backed-enum codec const names ALREADY declared in the module this view lands in.
+   * Local column-codec const names (int-backed enums, the duration codec) ALREADY declared in
+   * the module this view lands in.
    * A write-through entity's table and its replica view share one file, and both reference
    * the same codecs — so the view references these by name and declares only what the table
    * did not (a derived field's codec, which the write table omits). Absent = the view owns
@@ -33,14 +37,12 @@ export interface ViewDeclOpts {
    */
   readonly declaredEnumIntCodecs?: ReadonlySet<string>;
   /**
-   * ADR-0044/#228 — resolve a `field.object` / `field.map`'s `@objectRef` to the
-   * value object's EMITTED name (bare when unique in the run, package-qualified on
-   * a cross-package short-name collision) AND its import module, TOGETHER, so the
-   * imported symbol and its module can never diverge (a bare `Note` symbol pointing
-   * at an `./AcmeAlphaNote.js` module, or vice-versa). Callers build this from
-   * `RenderContext.resolveValueObjectName` + `valueObjectModuleSpecifier`.
+   * The import of `<VO><suffix>` for a `field.object` / `field.map`'s `@objectRef` (the
+   * interface with `suffix` "", the Zod schema with "InsertSchema"): the bound value object's
+   * module, under its local name, so the symbol and its module can never diverge. Callers
+   * build this from `valueObjectFieldImport`.
    */
-  readonly voRef: (field: MetaField) => { name: string; module: string };
+  readonly voRef: (field: MetaField, suffix: string, typeOnly: boolean) => TsImport;
   /**
    * Field names of the owning object's PRIMARY identity (see
    * `primaryIdentityFieldNames` in zod-validators). A PK column sits on the FROM
@@ -52,7 +54,7 @@ export interface ViewDeclOpts {
   readonly pkFieldNames: ReadonlySet<string>;
   /**
    * §A6 — the resolved names artifact supplying this declaration's COLUMN constants,
-   * plus the ts-poet symbol reference (`imp()`'d import of `<Object>Names`), when the
+   * plus the symbol reference (the imported `<Object>Names`), when the
    * names generator is in the run. Absent ⇒ every column stays a literal.
    *
    * Deliberately says nothing about the view's OWN physical name: the two answers come
@@ -63,7 +65,7 @@ export interface ViewDeclOpts {
    * `.fields.<f>.column` reference with it. The view's name is now the caller's to pass
    * (see the `viewName` parameter), which is the only place that knows.
    */
-  readonly names?: { readonly resolved: ObjectNames; readonly symbol: Code } | undefined;
+  readonly names?: { readonly resolved: ObjectNames; readonly symbol: Frag } | undefined;
   /**
    * The view's `@schema` — a bare name, or an EXPRESSION for it (a names constant).
    *
@@ -74,7 +76,7 @@ export interface ViewDeclOpts {
    * passes the constant expression; the replica-view caller passes its own literal, which
    * is consistent with that view's NAME already being a known literal for the same reason.
    */
-  readonly schema?: string | Code | undefined;
+  readonly schema?: string | Frag | undefined;
 }
 
 /**
@@ -88,7 +90,9 @@ function viewColumnLine(
   opts: ViewDeclOpts,
   /** Codecs this view needs, collected for the caller to DECLARE — see below. */
   enumIntTypes: Map<string, EnumIntCustomType>,
-): Code {
+  /** The duration codec's name, when a column needs it — declared by the caller, as above. */
+  usesDuration: Set<string>,
+): Frag {
   const { dialect, columnNamingStrategy, timestampMode } = opts;
   const spec = mapColumnType(f, dialect, columnNamingStrategy, timestampMode);
   // An int-backed field.enum's column function is a LOCAL generated const (the
@@ -99,13 +103,17 @@ function viewColumnLine(
   if (spec.enumIntCustomType !== undefined) {
     enumIntTypes.set(spec.enumIntCustomType.fnConstName, spec.enumIntCustomType);
   }
+  // The field.duration codec is a local const too; collected under its name, declared once.
+  if (spec.durationCustomType !== undefined) usesDuration.add(spec.durationCustomType.fnConstName);
   const colSym =
     spec.enumIntCustomType !== undefined
       ? spec.enumIntCustomType.fnConstName
-      : imp(`${spec.fnName}@${spec.importModule}`);
+      : spec.durationCustomType !== undefined
+        ? spec.durationCustomType.fnConstName
+        : importName(spec.fnName, spec.importModule);
   const optsArg =
     spec.fnOptions && Object.keys(spec.fnOptions).length > 0
-      ? `, ${JSON.stringify(spec.fnOptions)}`
+      ? `, ${inlineObjectLiteral(spec.fnOptions)}`
       : "";
   // #204 — of the table modifiers, only `.array()` (postgres native array element
   // typing) and `.notNull()` (shapes the SELECT type) carry to an existing view;
@@ -121,27 +129,25 @@ function viewColumnLine(
   // Narrow the column to its resolved element/value type — `.$type<…>()` — mirroring
   // the entity column so the read row is typed (not `unknown`) and an array column
   // reads as `T[]`, not `T`.
-  let dollarType: Code | string = "";
+  let dollarType: Frag | string = "";
   const dtr = spec.dollarTypeRef;
   if (dtr?.kind === "scalar") {
     dollarType = `.$type<${dtr.tsType}${dtr.array ? "[]" : ""}>()`;
   } else if (dtr?.kind === "objectRef") {
     // #228 — emitted name + module resolved together (lock-step) from the field's ref.
-    const vo = opts.voRef(f);
-    const voTypeSym = imp(`t:${vo.name}@${vo.module}`);
-    dollarType = dtr.array ? code`.$type<${voTypeSym}[]>()` : code`.$type<${voTypeSym}>()`;
+    const voTypeSym = opts.voRef(f, "", true);
+    dollarType = frag(".$type<", voTypeSym, dtr.array ? "[]>()" : ">()");
   } else if (dtr?.kind === "map") {
     if ("scalar" in dtr.value) {
       dollarType = `.$type<Record<string, ${dtr.value.scalar}>>()`;
     } else {
-      const vo = opts.voRef(f);
-      dollarType = code`.$type<Record<string, ${imp(`t:${vo.name}@${vo.module}`)}>>()`;
+      dollarType = frag(".$type<Record<string, ", opts.voRef(f, "", true), ">>()");
     }
   }
   // A6 — reference the constant whenever the artifact is in the run AND carries this
   // field. A lookup MISS is normal, not a divergence — see ViewDeclOpts.names.
   const dbNameExpr = columnExpr(opts.names, f.name, spec.dbName);
-  return code`  ${f.name}: ${colSym}(${dbNameExpr}${optsArg})${dollarType}${viewModifiers}`;
+  return frag(f.name, ": ", colSym, "(", dbNameExpr, optsArg, ")", dollarType, viewModifiers);
 }
 
 /**
@@ -152,20 +158,34 @@ function viewColumnLine(
 export function renderExistingViewDecl(
   fields: readonly MetaField[],
   /**
-   * The view's own physical name: a plain string is emitted as a literal, a `Code` is
+   * The view's own physical name: a plain string is emitted as a literal, a `Frag` is
    * emitted verbatim (a caller whose names artifact genuinely names THIS view passes
    * `physicalNameExpr(names, viewName)`). See `ViewDeclOpts.names` for why this is not
    * derived from that artifact here.
    */
-  viewName: string | Code,
+  viewName: string | Frag,
   viewVar: string,
   opts: ViewDeclOpts,
-): Code {
+): Frag {
+  const w = new TsWriter();
+  writeExistingViewDecl(w, fields, viewName, viewVar, opts);
+  return w.toFrag();
+}
+
+/** Write {@link renderExistingViewDecl}'s codecs and view declaration into `w`. */
+export function writeExistingViewDecl(
+  w: TsWriter,
+  fields: readonly MetaField[],
+  viewName: string | Frag,
+  viewVar: string,
+  opts: ViewDeclOpts,
+): void {
   const { viewFn, core: viewModule } = dialectModule(opts.dialect);
-  const viewSym = imp(`${viewFn}@${viewModule}`);
+  const viewSym = importName(viewFn, viewModule);
   const enumIntTypes = new Map<string, EnumIntCustomType>();
-  const viewColumnLines = fields.map((f) => viewColumnLine(f, opts, enumIntTypes));
-  const viewNameExpr = typeof viewName === "string" ? code`${JSON.stringify(viewName)}` : viewName;
+  const usesDuration = new Set<string>();
+  const viewColumnLines = fields.map((f) => viewColumnLine(f, opts, enumIntTypes, usesDuration));
+  const viewNameExpr = typeof viewName === "string" ? JSON.stringify(viewName) : viewName;
 
   // @schema — a view lands in a schema exactly as a table does, and migrate qualifies the
   // `CREATE VIEW` it emits. Fixing the table binding and leaving this one would be the more
@@ -173,33 +193,33 @@ export function renderExistingViewDecl(
   // database. Drizzle spells it with the same shape as the table case, `pgSchema(s).view(...)`
   // — PgSchema carries `view` alongside `table`. sqlite is excluded for the same reason as
   // there: no schema concept, and migrate refuses a non-default @schema on that dialect.
-  const viewSchemaExpr: Code | undefined =
+  const viewSchemaExpr: Frag | string | undefined =
     opts.dialect === "sqlite" || opts.schema === undefined ? undefined
-    : typeof opts.schema === "string" ? code`${JSON.stringify(opts.schema)}`
+    : typeof opts.schema === "string" ? JSON.stringify(opts.schema)
     : opts.schema;
-  const viewCall: Code = viewSchemaExpr === undefined
-    ? code`${viewSym}`
-    : code`${imp(`${opts.dialect === "mysql" ? "mysqlSchema" : "pgSchema"}@${viewModule}`)}(${viewSchemaExpr}).view`;
+  const viewCall: Frag | TsImport = viewSchemaExpr === undefined
+    ? viewSym
+    : frag(importName(opts.dialect === "mysql" ? "mysqlSchema" : "pgSchema", viewModule), "(", viewSchemaExpr, ").view");
   // Int-backed enum codecs are declared BEFORE the view that references them, sorted
   // by const name so output is deterministic regardless of field order — the same
   // contract the table template holds.
   const alreadyDeclared = opts.declaredEnumIntCodecs;
-  const enumIntBlocks = [...enumIntTypes.values()]
+  if (usesDuration.has(DURATION_COLUMN_FN) && (alreadyDeclared === undefined || !alreadyDeclared.has(DURATION_COLUMN_FN))) {
+    writeDurationCustomType(w, opts.dialect, viewModule);
+  }
+  for (const t of [...enumIntTypes.values()]
     .filter((t) => alreadyDeclared === undefined || !alreadyDeclared.has(t.fnConstName))
-    .sort((a, b) => a.fnConstName.localeCompare(b.fnConstName))
-    .map((t) => renderEnumIntCustomType(t, viewModule));
+    .sort((a, b) => a.fnConstName.localeCompare(b.fnConstName))) {
+    writeEnumIntCustomType(w, t, viewModule);
+  }
 
-  const viewBlock = code`
-// View declaration — Drizzle uses this for typed SELECT queries.
-// The SQL view is created/managed by migrate-ts; .existing() tells Drizzle
-// not to attempt DDL for this declaration.
-export const ${viewVar} = ${viewCall}(${viewNameExpr}, {
-${joinCode(viewColumnLines, { on: ",\n" })}
-}).existing();
-`;
-  return enumIntBlocks.length === 0
-    ? viewBlock
-    : joinCode([...enumIntBlocks, viewBlock], { on: "\n" });
+  w.blank();
+  w.line("// View declaration — Drizzle uses this for typed SELECT queries.");
+  w.line("// The SQL view is created/managed by migrate-ts; .existing() tells Drizzle");
+  w.line("// not to attempt DDL for this declaration.");
+  w.block(["export const ", viewVar, " = ", viewCall, "(", viewNameExpr, ", {"], () => {
+    for (const line of viewColumnLines) w.line(line, ",");
+  }, "}).existing();");
 }
 
 /**
@@ -211,37 +231,44 @@ ${joinCode(viewColumnLines, { on: ",\n" })}
  * passthrough carries the value-object's schema so the read type exposes the VO shape.
  * `voModule` resolves a value-object short name → its import module.
  */
-export function renderViewReadZodObject(fields: readonly MetaField[], opts: ViewDeclOpts): Code {
+export function renderViewReadZodObject(fields: readonly MetaField[], opts: ViewDeclOpts): Frag {
+  const w = new TsWriter();
+  writeViewReadZodObject(w, fields, opts);
+  return w.toFrag();
+}
+
+/**
+ * Write {@link renderViewReadZodObject}'s `z.object({ … })` into `w`. `head` is written before
+ * it on its first line (`export const <R>Schema = `) and `tail` after its closing `})` (`;`).
+ */
+export function writeViewReadZodObject(w: TsWriter, fields: readonly MetaField[], opts: ViewDeclOpts, head = "", tail = ""): void {
   const { dialect, columnNamingStrategy, timestampMode } = opts;
-  const z = imp("z@zod");
-  const lines: Code[] = fields.map((f) => {
-    // Non-null when the column is `.notNull()` OR it is a primary-identity
-    // field — a PK is never NULL, but its table-side non-null is expressed via
-    // `.primaryKey()`, not a `.notNull()` modifier (see viewColumnLine above).
-    const nonNull =
-      mapColumnType(f, dialect, columnNamingStrategy, timestampMode).modifiers.includes(".notNull()") ||
-      opts.pkFieldNames.has(f.name);
-    const nullable = nonNull ? "" : ".nullable()";
-    const hasObjectRef =
-      f.subType === FIELD_SUBTYPE_OBJECT &&
-      typeof f.attr(FIELD_ATTR_OBJECT_REF) === "string" &&
-      (f.attr(FIELD_ATTR_OBJECT_REF) as string).length > 0;
-    if (hasObjectRef) {
-      // #228 — the <Ref>InsertSchema symbol + its module resolved together from the
-      // field's ref, so a cross-package collision qualifies both consistently.
-      const vo = opts.voRef(f);
-      const schemaSym = imp(`${vo.name}InsertSchema@${vo.module}`);
-      const base = f.resolvedIsArray() ? code`${z}.array(${schemaSym})` : code`${schemaSym}`;
-      return code`  ${f.name}: ${base}${nullable}`;
+  const z = w.use("z", "zod");
+  w.block(`${head}${z}.object({`, () => {
+    for (const f of fields) {
+      // Non-null when the column is `.notNull()` OR it is a primary-identity
+      // field — a PK is never NULL, but its table-side non-null is expressed via
+      // `.primaryKey()`, not a `.notNull()` modifier (see viewColumnLine above).
+      const nonNull =
+        mapColumnType(f, dialect, columnNamingStrategy, timestampMode).modifiers.includes(".notNull()") ||
+        opts.pkFieldNames.has(f.name);
+      const nullable = nonNull ? "" : ".nullable()";
+      const hasObjectRef =
+        f.subType === FIELD_SUBTYPE_OBJECT &&
+        typeof f.attr(FIELD_ATTR_OBJECT_REF) === "string" &&
+        (f.attr(FIELD_ATTR_OBJECT_REF) as string).length > 0;
+      if (hasObjectRef) {
+        // #228 — the <Ref>InsertSchema symbol + its module resolved together from the
+        // field's ref, so a cross-package collision qualifies both consistently.
+        const schema = w.useImport(opts.voRef(f, "InsertSchema", false));
+        w.line(`${f.name}: ${f.resolvedIsArray() ? `${z}.array(${schema})` : schema}${nullable},`);
+        continue;
+      }
+      // #204 — an array passthrough reads as `T[]`; zodTypeFor returns the ELEMENT type.
+      // CRITICAL 3: thread timestampMode through so a FIELD_SUBTYPE_TIMESTAMP column
+      // agrees with the Drizzle view column's mode (both sourced from `opts` above).
+      const inner = `${z}.${zodTypeFor(f, timestampMode).replace(/^z\./, "")}`;
+      w.line(`${f.name}: ${f.resolvedIsArray() ? `${z}.array(${inner})` : inner}${nullable},`);
     }
-    // #204 — an array passthrough reads as `T[]`; zodTypeFor returns the ELEMENT type.
-    // CRITICAL 3: thread timestampMode through so a FIELD_SUBTYPE_TIMESTAMP column
-    // agrees with the Drizzle view column's mode (both sourced from `opts` above).
-    const inner = code`${z}.${zodTypeFor(f, timestampMode).replace(/^z\./, "")}`;
-    const zbase = f.resolvedIsArray() ? code`${z}.array(${inner})` : inner;
-    return code`  ${f.name}: ${zbase}${nullable}`;
-  });
-  return code`${z}.object({
-${joinCode(lines, { on: ",\n" })}
-})`;
+  }, `})${tail}`);
 }

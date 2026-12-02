@@ -2,8 +2,6 @@
 
 # EnrichmentInput API
 
-**Model / metadata:** [EnrichmentInput](../EnrichmentInput.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

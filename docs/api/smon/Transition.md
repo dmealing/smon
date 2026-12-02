@@ -2,8 +2,6 @@
 
 # Transition API
 
-**Model / metadata:** [Transition](../Transition.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

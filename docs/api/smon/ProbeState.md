@@ -2,8 +2,6 @@
 
 # ProbeState API
 
-**Model / metadata:** [ProbeState](../ProbeState.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

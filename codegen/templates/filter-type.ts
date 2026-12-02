@@ -2,10 +2,11 @@
 // String fields get eq/ne/in/like; numbers get eq/ne/gt/gte/lt/lte/in; booleans get eq/isNull only;
 // datetimes get eq/ne/gt/gte/lt/lte/in. An enum's operand type is its member union.
 
-import { code, type Code } from "@metaobjectsdev/codegen-ts/engine";
-import { MetaField, MetaObject } from "@metaobjectsdev/metadata";
+import { flatSurfaceFields } from "@metaobjectsdev/codegen-ts/engine";
+import type { Frag } from "@metaobjectsdev/codegen-ts/engine";
+import { TsWriter } from "@metaobjectsdev/codegen-ts/engine";
+import { MetaField, MetaObject, type MetaRoot } from "@metaobjectsdev/metadata";
 import {
-  FIELD_ATTR_FILTERABLE,
   FIELD_SUBTYPE_BOOLEAN,
   FIELD_SUBTYPE_INT,
   FIELD_SUBTYPE_LONG,
@@ -15,7 +16,7 @@ import {
   FIELD_SUBTYPE_ENUM,
   opsForField,
 } from "@metaobjectsdev/metadata";
-import { isSortableField } from "./filter-shared.js";
+import { credentialFieldNames, isFilterableField, isSortableField } from "./filter-shared.js";
 import { entityTypeNames } from "./entity-type-names.js";
 import { enumValues } from "@metaobjectsdev/codegen-ts/engine";
 
@@ -79,48 +80,38 @@ function renderFieldUnion(field: MetaField): string {
  * per-subtype route path), keeping the client `<Sub>Filter` type aligned with
  * the server's per-subtype allowlist.
  */
-export function renderFilterType(entity: MetaObject, exclude?: string): Code {
+export function renderFilterType(entity: MetaObject, exclude?: string, root?: MetaRoot): Frag {
+  const w = new TsWriter();
+  writeFilterType(w, entity, exclude, root);
+  return w.toFrag();
+}
+
+/** Write {@link renderFilterType}'s `<Entity>Filter` type into `w`. */
+export function writeFilterType(w: TsWriter, entity: MetaObject, exclude?: string, root?: MetaRoot): void {
   const filterName = entityTypeNames(entity).filter;
   // fields() returns effective fields, so inherited fields (from extends:/super:) are included in filter types.
-  const allFields = entity.fields().filter((c) => c.name !== exclude);
-  const filterableFieldsList = allFields.filter((c) => c.attr(FIELD_ATTR_FILTERABLE) === true);
+  // A column a sibling subtype of the same table marks as a credential is no more filterable or
+  // sortable here than in the server allowlist (credentialFieldNames), or the client type would
+  // offer a filter the server answers 400.
+  const credentials = credentialFieldNames(entity, root);
+  const allFields = flatSurfaceFields(entity).filter((c) => c.name !== exclude && !credentials.has(c.name));
+  const filterableFieldsList = allFields.filter(isFilterableField);
   // Sort union uses isSortableField — same predicate as renderSortAllowlist to prevent
   // client/server mismatches (@filterable: true + @sortable: false must be excluded from both).
   const sortFieldNames = allFields.filter(isSortableField).map((f) => `"${f.name}"`);
 
-  const fieldLines: string[] = [];
-  for (const f of filterableFieldsList) {
-    fieldLines.push(`  ${f.name}?: ${renderFieldUnion(f)};`);
-  }
+  const sortUnion = sortFieldNames.join(" | ");
+  const sortType = sortFieldNames.length === 0
+    ? "string"
+    : `\`\${${sortUnion}}:\${"asc" | "desc"}\` | ${sortUnion}`;
 
-  if (fieldLines.length === 0 && sortFieldNames.length === 0) {
-    return code`
-export type ${filterName} = {
-  limit?: number;
-  offset?: number;
-  sort?: string;
-  or?: ${filterName}[];
-  and?: ${filterName}[];
-};
-`;
-  }
-
-  const sortType =
-    sortFieldNames.length === 0
-      ? `string`
-      : (() => {
-          const sortUnion = sortFieldNames.join(" | ");
-          return `\`\${${sortUnion}}:\${"asc" | "desc"}\` | ${sortUnion}`;
-        })();
-
-  return code`
-export type ${filterName} = {
-  limit?: number;
-  offset?: number;
-  sort?: ${sortType};
-${fieldLines.join("\n")}
-  or?: ${filterName}[];
-  and?: ${filterName}[];
-};
-`;
+  w.blank();
+  w.block(`export type ${filterName} = {`, () => {
+    w.line("limit?: number;");
+    w.line("offset?: number;");
+    w.line(`sort?: ${sortType};`);
+    for (const f of filterableFieldsList) w.line(`${f.name}?: ${renderFieldUnion(f)};`);
+    w.line(`or?: ${filterName}[];`);
+    w.line(`and?: ${filterName}[];`);
+  }, "};");
 }

@@ -2,8 +2,6 @@
 
 # HeartbeatPayload API
 
-**Model / metadata:** [HeartbeatPayload](../HeartbeatPayload.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

@@ -2,10 +2,10 @@
 // with FK .references() on FK columns derived from relationship children,
 // plus the relations() block auto-emitted at the end.
 
-import { code, imp, joinCode, type Code } from "@metaobjectsdev/codegen-ts/engine";
+import { frag, importName, importType, type Frag } from "@metaobjectsdev/codegen-ts/engine";
 import { MetaObject, MetaField, MetaIndex, isMetaObject } from "@metaobjectsdev/metadata";
 import {
-  IDENTITY_ATTR_FIELDS, IDENTITY_ATTR_GENERATION,
+  IDENTITY_ATTR_FIELDS, IDENTITY_ATTR_GENERATION, IDENTITY_ATTR_SEQUENCE_START, IDENTITY_ATTR_SEQUENCE_NAME,
   IDENTITY_ATTR_EXPR, IDENTITY_ATTR_USING, IDENTITY_ATTR_ORDERS, IDENTITY_ATTR_WHERE,
   GENERATION_INCREMENT, GENERATION_UUID,
   FIELD_ATTR_AUTO_SET,
@@ -16,9 +16,9 @@ import {
   refTarget,
 } from "@metaobjectsdev/metadata";
 import type { RenderContext } from "@metaobjectsdev/codegen-ts/engine";
-import { crossEntitySpecifier, valueObjectModuleSpecifier } from "@metaobjectsdev/codegen-ts/engine";
+import { crossEntitySpecifier, valueObjectFieldImport, valueObjectModuleSpecifier } from "@metaobjectsdev/codegen-ts/engine";
 import {
-  mapColumnType, PG_IDENTITY_CAPABLE_FNS,
+  mapColumnType, PG_IDENTITY_CAPABLE_FNS, DURATION_COLUMN_FN,
   type ColumnSpec, type EnumIntCustomType,
 } from "@metaobjectsdev/codegen-ts/engine";
 import { tableNameFromEntity } from "@metaobjectsdev/codegen-ts/engine";
@@ -26,37 +26,59 @@ import { dialectModule } from "@metaobjectsdev/codegen-ts/engine";
 import {
   namesRef, physicalNameExpr, sourceSchemaExpr, indexNameExpr, columnExpr,
 } from "@metaobjectsdev/codegen-ts/engine";
-import { resolveTableSchema } from "@metaobjectsdev/metadata";
-import { renderEnumIntCustomType } from "./enum-int-codec.js";
-import { renderRelationsBlock } from "./relations-block.js";
-import { renderDocsFor } from "./jsdoc.js";
-import { collectTphSubtypeFields, tphConcreteSubtypes } from "./tph-discriminator.js";
+import { resolveTableSchema, resolveIndexName, storedEnumValue, VALIDATOR_ATTR_CONSTRAINT_NAME } from "@metaobjectsdev/metadata";
+import { fitPgIdentifier } from "@metaobjectsdev/codegen-ts/engine";
+import { intValueMapOf } from "@metaobjectsdev/codegen-ts/engine";
+import { writeEnumIntCustomType } from "./enum-int-codec.js";
+import { writeDurationCustomType } from "./duration-wire-helper.js";
+import { writeRelationsBlock } from "./relations-block.js";
+import { arr, TsWriter } from "@metaobjectsdev/codegen-ts/engine";
+import { writeDocsFor } from "./jsdoc.js";
+import { collectTphSubtypeFields, tphConcreteSubtypes, tphPlan } from "./tph-discriminator.js";
 import { tphStorageObject } from "@metaobjectsdev/codegen-ts/engine";
+import { flattenedMembersOf } from "@metaobjectsdev/codegen-ts/engine";
 import { effectivePackage } from "@metaobjectsdev/codegen-ts/engine";
+import { foreignKeyIndexesOf, storedIndexName } from "@metaobjectsdev/codegen-ts/engine";
+
+/** One table-level CHECK: its name and expression as emitted, and their plain text (rc.21, N1). */
+interface CheckEntry { name: Frag; expr: Frag; key: string; text: string }
 
 /**
  * Render the Drizzle table definition for one entity, including:
  * - FK .references() on FK columns derived from relationship children
  * - relations() block at the end of the section
  *
- * Returns a Code object so ts-poet can deduplicate imports when this composes
- * with the rest of the entity file. Biome formatting runs after composition.
+ * Returns a Frag object so the writer can deduplicate imports when this composes
+ * with the rest of the entity file.
  */
 export function renderDrizzleSchema(
   obj: MetaObject,
   ctx: RenderContext,
   /**
-   * OUT param: the int-backed-enum codec const names this table DECLARES. A caller that
+   * OUT param: the local column-codec const names this table DECLARES (int-backed enums, and
+   * the duration codec). A caller that
    * emits another artifact referencing the same codecs into the SAME module — entity-file's
    * write-through replica view — passes a set here and hands it to that emitter, which then
    * references the consts instead of re-declaring them. A duplicate module-scope `const` is
    * a JS parse error, so the module would not even load.
    */
   declaredEnumIntCodecs?: Set<string>,
-): Code {
+): Frag {
+  const w = new TsWriter();
+  writeDrizzleSchema(w, obj, ctx, declaredEnumIntCodecs);
+  return w.toFrag();
+}
+
+/** Write {@link renderDrizzleSchema}'s codecs, table and relations block into `w`. */
+export function writeDrizzleSchema(
+  w: TsWriter,
+  obj: MetaObject,
+  ctx: RenderContext,
+  declaredEnumIntCodecs?: Set<string>,
+): void {
   const dialect = ctx.dialect;
   const { tableFn, core: importModule } = dialectModule(dialect);
-  const tableFnSym = imp(`${tableFn}@${importModule}`);
+  const tableFnSym = importName(tableFn, importModule);
 
   const tableName = obj.dbTable ?? tableNameFromEntity(obj.name, ctx.columnNamingStrategy);
   const varName = ctx.collectionName(obj.name);
@@ -72,7 +94,7 @@ export function renderDrizzleSchema(
   // file never has to re-check, and the literal arm is refused too rather than silently
   // binding the inherited parent's table when the names generator is out of the run.
   const names = namesRef(obj, ctx);
-  const tableNameExpr: Code = physicalNameExpr(names, tableName, obj);
+  const tableNameExpr: Frag = physicalNameExpr(names, tableName, obj);
 
   // @schema — the table binding must land in the SAME schema the migration creates the table
   // in. migrate-ts qualifies every table, view, index and FK it emits (`CREATE TABLE
@@ -90,12 +112,12 @@ export function renderDrizzleSchema(
   // REFUSES a non-default @schema there (expected-schema.ts), so there is nothing to honour
   // and no divergence to close.
   const tableSchema = dialect === "sqlite" ? undefined : resolveTableSchema(obj);
-  const schemaExpr: Code | undefined =
+  const schemaExpr: Frag | undefined =
     tableSchema === undefined ? undefined
-    : sourceSchemaExpr(names) ?? code`${JSON.stringify(tableSchema)}`;
-  const tableCall: Code = schemaExpr === undefined
-    ? code`${tableFnSym}`
-    : code`${imp(`${dialect === "mysql" ? "mysqlSchema" : "pgSchema"}@${importModule}`)}(${schemaExpr}).table`;
+    : sourceSchemaExpr(names) ?? frag(JSON.stringify(tableSchema));
+  const tableCall: Frag = schemaExpr === undefined
+    ? frag(tableFnSym)
+    : frag(importName(dialect === "mysql" ? "mysqlSchema" : "pgSchema", importModule), "(", schemaExpr, ").table");
   // A column's constant, on the same terms — but resolved against the entity that DECLARES
   // the field, which is not always `obj`. Under TPH the fold below emits a subtype's own
   // columns into this base's table, and those columns live in the SUBTYPE's names artifact;
@@ -126,7 +148,7 @@ export function renderDrizzleSchema(
   // and reused everywhere below (the `fromPackage` passed to `namesRef` here, and the
   // per-field `renderColumn` calls in both the own-field and TPH-subtype-fold loops).
   const pkg = effectivePackage(obj);
-  const columnNameExpr = (field: MetaField, dbName: string): Code => {
+  const columnNameExpr = (field: MetaField, dbName: string): Frag => {
     if (names === undefined || names.resolved.fields[field.name] !== undefined) {
       return columnExpr(names, field.name, dbName);
     }
@@ -149,6 +171,14 @@ export function renderDrizzleSchema(
       : [];
   const pkFieldNames = new Set<string>(pkFieldsList);
   const pkGeneration = primary?.attr(IDENTITY_ATTR_GENERATION) as string | undefined;
+  // #544 — the increment key's declared sequence (ADR-0039: resolving reads), carried into
+  // Drizzle's identity options so a schema Drizzle creates begins at `@sequenceStart` too.
+  const seqStart = primary?.attr(IDENTITY_ATTR_SEQUENCE_START);
+  const seqName = primary?.attr(IDENTITY_ATTR_SEQUENCE_NAME);
+  const pkSequence = {
+    ...(typeof seqStart === "number" ? { start: seqStart } : {}),
+    ...(typeof seqName === "string" ? { name: seqName } : {}),
+  };
 
   const fkMap = buildFkMapForEntity(obj, ctx);
 
@@ -172,9 +202,10 @@ export function renderDrizzleSchema(
   // is exactly the arm migrate mirrors.
   const secondaryIdentities = obj.secondaryIdentities();
 
-  const columnLines: Code[] = [];
+  /** Each column, written into the table's column object: its docs, then its line. */
+  const columnWriters: Array<(w: TsWriter) => void> = [];
   // Collect CHECK constraints for enum columns; emitted as table-level check() callbacks.
-  const checkConstraints: Array<{ name: Code; expr: Code }> = [];
+  const checkConstraints: CheckEntry[] = [];
   /**
    * One CHECK entry, composed against `<Entity>Names` when the artifact is in the run.
    *
@@ -188,46 +219,100 @@ export function renderDrizzleSchema(
    * The expression's column goes through `sql.raw`, not `sql.identifier`: the latter QUOTES
    * the name, which changes the constraint text migrate compares against.
    */
-  const checkEntry = (field: MetaField, spec: ColumnSpec): { name: Code; expr: Code } => {
+  const checkEntry = (field: MetaField, spec: ColumnSpec): CheckEntry => {
     const colExpr = columnNameExpr(field, spec.dbName);
     const values = spec.checkConstraintValues;
-    const sqlSym = imp("sql@drizzle-orm");
+    const sqlSym = importName("sql", "drizzle-orm");
+    // A declared @constraintName (ADR-0039 resolving) names the CHECK, as migrate-ts's
+    // withDeclaredName does: the literal name, the expression as either arm below spells it.
+    const declared = field.attr(VALIDATOR_ATTR_CONSTRAINT_NAME);
+    if (typeof declared === "string" && declared.length > 0) {
+      return {
+        name: frag(JSON.stringify(declared)),
+        expr: names === undefined || values === undefined
+          ? frag(spec.checkConstraint ?? "")
+          : frag("${", sqlSym, ".raw(", colExpr, ")} IN (", values, ")"),
+        key: declared,
+        text: spec.checkConstraint ?? "",
+      };
+    }
     // No artifact in this run (the documented ADR-0034 opt-out) — spell both halves, which
     // is what this file did unconditionally before.
     if (names === undefined || values === undefined) {
       return {
-        name: code`${JSON.stringify(`${tableName}_${spec.dbName}_chk`)}`,
-        expr: code`${spec.checkConstraint ?? ""}`,
+        name: frag(JSON.stringify(`${tableName}_${spec.dbName}_chk`)),
+        expr: frag(spec.checkConstraint ?? ""),
+        key: `${tableName}_${spec.dbName}_chk`,
+        text: spec.checkConstraint ?? "",
       };
     }
     // `\${` emits a literal `${` into the generated source: the name becomes a template
     // literal and the expression an interpolation, both evaluated at run time in the
     // consumer's code, where they produce the identical strings the literal arm spells.
     return {
-      name: code`\`\${${tableNameExpr}}_\${${colExpr}}_chk\``,
-      expr: code`\${${sqlSym}.raw(${colExpr})} IN (${values})`,
+      name: frag("`${", tableNameExpr, "}_${", colExpr, "}_chk`"),
+      expr: frag("${", sqlSym, ".raw(", colExpr, ")} IN (", values, ")"),
+      key: `${tableName}_${spec.dbName}_chk`,
+      text: spec.checkConstraint ?? "",
     };
   };
   // Int-backed field.enum customType helpers, emitted ahead of the table. Keyed by
   // const name so a shared enum used by two fields of the SAME entity emits once.
   const enumIntTypes = new Map<string, EnumIntCustomType>();
+  // The field.duration codec: one declaration serves every duration column of the table.
+  let usesDurationCodec = false;
+  // One column per member of a flattened value object, keyed `<field><Member>` and named by
+  // core naming (`resolveFlattenedColumnName`), the name `meta migrate` creates; the
+  // `<Entity>Names` constant when the artifact carries it. No CHECK constraint: migrate derives
+  // CHECKs from the entity's own fields only.
+  // Database column → the Drizzle column key, for the foreign-key indexes below (they come off
+  // migrate's schema, in column terms).
+  const keyByColumn = new Map<string, string>();
+  const pushFlattenedColumns = (
+    owner: MetaField,
+    members: NonNullable<ReturnType<typeof flattenedMembersOf>>,
+  ): void => {
+    for (const m of members) {
+      const base = mapColumnType(m.flat, ctx.dialect, ctx.columnNamingStrategy, ctx.timestampMode);
+      const spec: ColumnSpec = { ...base, dbName: m.column };
+      keyByColumn.set(m.column, m.key);
+      if (spec.enumIntCustomType !== undefined) {
+        enumIntTypes.set(spec.enumIntCustomType.fnConstName, spec.enumIntCustomType);
+      }
+      if (spec.durationCustomType !== undefined) usesDurationCodec = true;
+      const named = names?.resolved.fields[owner.name]?.members?.[m.member.name];
+      const dbExpr: Frag = names !== undefined && named !== undefined
+        ? frag(names.symbol, ".fields.", owner.name, ".members.", m.member.name, ".column")
+        : frag(JSON.stringify(m.column));
+      const column = renderColumn(spec, dbExpr, m.member, ctx, false, undefined, undefined, isComposite, pkg, obj.name, false, m.key);
+      columnWriters.push((w) => writeColumn(w, column));
+    }
+  };
   for (const child of obj.fields()) {
     // #213 — a derived (origin-bearing) field is read-only, materialized on the
     // read (view) side, NOT a column on the entity's write table (FR-024 §7).
     // Emitting it here would declare a Drizzle column for a table column migrate
     // no longer creates.
     if (child.isDerived()) continue;
+    // `field.object @storage: flattened` holds one column per member of its value object and
+    // none of its own - exactly the columns `meta migrate` creates (flattened.ts).
+    const flat = flattenedMembersOf(child, ctx.columnNamingStrategy);
+    if (flat !== undefined) {
+      pushFlattenedColumns(child, flat);
+      continue;
+    }
     const isPk = pkFieldNames.has(child.name);
     const fkInfo = fkMap.get(child.name);
     // Compute the column spec once per field and reuse it for both the column
     // line and the CHECK collection.
     const spec = mapColumnType(child, ctx.dialect, ctx.columnNamingStrategy, ctx.timestampMode);
+    keyByColumn.set(spec.dbName, child.name);
     if (spec.enumIntCustomType !== undefined) {
       enumIntTypes.set(spec.enumIntCustomType.fnConstName, spec.enumIntCustomType);
     }
-    const fieldDocs = renderDocsFor(child);
-    const columnLine = renderColumn(spec, columnNameExpr(child, spec.dbName), child, ctx, isPk, pkGeneration, fkInfo, isComposite, pkg, obj.name);
-    columnLines.push(fieldDocs ? code`  ${fieldDocs}\n${columnLine}` : columnLine);
+    if (spec.durationCustomType !== undefined) usesDurationCodec = true;
+    const column = renderColumn(spec, columnNameExpr(child, spec.dbName), child, ctx, isPk, pkGeneration, fkInfo, isComposite, pkg, obj.name, false, child.name, pkSequence);
+    columnWriters.push((w) => writeColumn(w, column, child));
     if (spec.checkConstraint !== undefined) checkConstraints.push(checkEntry(child, spec));
   }
 
@@ -241,21 +326,26 @@ export function renderDrizzleSchema(
     // #213 — a TPH subtype's derived field is read-only too; never a table column.
     if (child.isDerived()) continue;
     const spec = mapColumnType(child, ctx.dialect, ctx.columnNamingStrategy, ctx.timestampMode);
+    keyByColumn.set(spec.dbName, child.name);
     if (spec.enumIntCustomType !== undefined) {
       enumIntTypes.set(spec.enumIntCustomType.fnConstName, spec.enumIntCustomType);
     }
-    const fieldDocs = renderDocsFor(child);
-    const columnLine = renderColumn(
+    if (spec.durationCustomType !== undefined) usesDurationCodec = true;
+    const column = renderColumn(
       spec, columnNameExpr(child, spec.dbName), child, ctx, false, undefined, fkMap.get(child.name), isComposite, pkg, obj.name, true,
     );
-    columnLines.push(fieldDocs ? code`  ${fieldDocs}\n${columnLine}` : columnLine);
+    columnWriters.push((w) => writeColumn(w, column, child));
     // Enum CHECK constraints stay valid under TPH: `NULL IN (...)` is NULL
-    // (not false), so other-subtype rows with NULL pass the check.
-    if (spec.checkConstraint !== undefined) checkConstraints.push(checkEntry(child, spec));
+    // (not false), so other-subtype rows with NULL pass the check. Sibling subtypes that
+    // declare this column with DIFFERENT checks (rc.21 fix round, I1) each get their own,
+    // guarded by their discriminator values — exactly as `meta migrate` derives them.
+    const guarded = guardedSiblingEnumChecks(obj, child.name, tableName, ctx);
+    if (guarded !== undefined) checkConstraints.push(...guarded);
+    else if (spec.checkConstraint !== undefined) checkConstraints.push(checkEntry(child, spec));
   }
 
   // Build all table callback entries
-  const callbackEntries: Code[] = [];
+  const callbackEntries: Frag[] = [];
 
   if (isComposite && primary !== undefined) {
     callbackEntries.push(buildCompositeKeyCallback(pkFieldNames, importModule));
@@ -285,7 +375,7 @@ export function renderDrizzleSchema(
     node: { name: string; type: string; subType: string; attr: (n: string) => unknown },
     fieldNames: string[],
     unique: boolean,
-  ): Code | undefined => {
+  ): Frag | undefined => {
     const str = (n: string): string | undefined => {
       const raw = node.attr(n);
       return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
@@ -295,8 +385,8 @@ export function renderDrizzleSchema(
     // `if (fieldNames.length === 0 && expr === undefined) continue`.
     if (fieldNames.length === 0 && expr === undefined) return undefined;
 
-    const sqlSym = imp("sql@drizzle-orm");
-    const indexSym = imp(`${unique ? "uniqueIndex" : "index"}@${importModule}`);
+    const sqlSym = importName("sql", "drizzle-orm");
+    const indexSym = importName(unique ? "uniqueIndex" : "index", importModule);
 
     // @orders is positional against @fields; migrate only serializes it when at least one
     // entry is `desc`, because an all-ascending array must be indistinguishable from no
@@ -321,9 +411,9 @@ export function renderDrizzleSchema(
     // option rather than an access method taking the columns. migrate omits a `btree`
     // value as the default, and so does this — emitting it would be a spurious difference.
     const using = dialect === "postgres" ? str(IDENTITY_ATTR_USING) : undefined;
-    const target: Code =
-      expr !== undefined ? code`${sqlSym}\`${expr}\``
-      : code`${colRefs.join(", ")}`;
+    const target: Frag =
+      expr !== undefined ? frag(sqlSym, "`", expr, "`")
+      : frag(colRefs.join(", "));
     // The CONSTANT when the artifact is in the run, the literal otherwise — and the
     // literal arm goes through `resolveIndexName` too, so the two paths answer with one
     // function. Both halves matter: migrate's expected-schema resolves the same name and
@@ -331,17 +421,26 @@ export function renderDrizzleSchema(
     // `idx_<table>_<col>` against an index the database actually held under
     // `identity.name` (fdb4118f1); and an empty `index.lookup` name — which the loader
     // accepts, unlike an identity — is refused here rather than emitting `index("")`.
-    const indexName = indexNameExpr(names, node);
-    const head: Code =
+    //
+    // Except past Postgres's 63-byte identifier limit: migrate creates and compares such an
+    // index under the name Postgres stores (`storedIdentifier`, its first 63 bytes; SQLite
+    // keeps the whole name), so the mapping spells that cut name as a literal. The names
+    // artifact is dialect-neutral and keeps the declared name.
+    const declaredIndexName = resolveIndexName(node);
+    const storedName = storedIndexName(declaredIndexName, dialect);
+    const indexName = storedName === declaredIndexName
+      ? indexNameExpr(names, node)
+      : frag(JSON.stringify(storedName));
+    const head: Frag =
       using !== undefined && using !== "btree"
-        ? code`${indexSym}(${indexName}).using(${JSON.stringify(using)}, ${target})`
-        : code`${indexSym}(${indexName}).on(${target})`;
+        ? frag(indexSym, "(", indexName, ").using(", JSON.stringify(using), ", ", target, ")")
+        : frag(indexSym, "(", indexName, ").on(", target, ")");
 
     // @where — the partial-index predicate, on Postgres and SQLite. MySQL has no partial
     // indexes, so there the index is declared over the whole table; the adopter's DDL
     // cannot say otherwise either.
     const where = dialect === "mysql" ? undefined : str(IDENTITY_ATTR_WHERE);
-    return where === undefined ? head : code`${head}.where(${sqlSym}\`${where}\`)`;
+    return where === undefined ? head : frag(head, ".where(", sqlSym, "`", where, "`)");
   };
 
   // identity.secondary — always unique (uniqueness is in the type, no boolean).
@@ -368,46 +467,73 @@ export function renderDrizzleSchema(
     if (entry !== undefined) callbackEntries.push(entry);
   }
 
+  // `migrate.foreignKeyIndexes`: the index migrate gives each foreign key nothing else indexes,
+  // under migrate's name, so the mapping declares the indexes the database has. Off (no entry)
+  // for a project without the setting.
+  for (const fkIndex of foreignKeyIndexesOf(obj, ctx.loadedRoot, ctx.schemaSettings, dialect)) {
+    const keys = fkIndex.columns.map((c) => keyByColumn.get(c));
+    if (keys.some((k) => k === undefined)) continue;
+    callbackEntries.push(
+      frag(importName("index", importModule), "(", JSON.stringify(fkIndex.name), ").on(", keys.map((k) => `table.${k}`).join(", "), ")"),
+    );
+  }
+
   // Emit table-level CHECK constraints for enum fields. Both halves are composed by
   // `checkEntry` above, which owns the constant-vs-literal decision for the pair.
+  // rc.21 (N1): Postgres requires each constraint on a table to have its own name, so two
+  // different CHECKs under one name are refused there, as `meta migrate` refuses them. SQLite
+  // and D1 accept and enforce both, so both are kept there.
+  if (dialect === "postgres") {
+    const byName = new Map<string, string>();
+    for (const c of checkConstraints) {
+      const seen = byName.get(c.key);
+      if (seen !== undefined && seen !== c.text) {
+        throw new Error(
+          `object.entity '${obj.name}': two CHECK constraints are both named '${c.key}' (${seen} | ${c.text}); ` +
+            "Postgres requires each constraint on a table to have its own name. Give one a @constraintName.",
+        );
+      }
+      byName.set(c.key, c.text);
+    }
+  }
   for (const { name, expr } of checkConstraints) {
-    const checkSym = imp(`check@${importModule}`);
-    const sqlSym = imp("sql@drizzle-orm");
-    callbackEntries.push(code`${checkSym}(${name}, ${sqlSym}\`${expr}\`)`);
+    const checkSym = importName("check", importModule);
+    const sqlSym = importName("sql", "drizzle-orm");
+    callbackEntries.push(frag(checkSym, "(", name, ", ", sqlSym, "`", expr, "`)"));
   }
-
-  let tableBlock: Code;
-  if (callbackEntries.length > 0) {
-    tableBlock = code`
-export const ${varName} = ${tableCall}(${tableNameExpr}, {
-${joinCode(columnLines, { on: ",\n", trim: false })}
-}, (table) => [
-  ${joinCode(callbackEntries, { on: ",\n  ", trim: false })}
-]);
-`;
-  } else {
-    tableBlock = code`
-export const ${varName} = ${tableCall}(${tableNameExpr}, {
-${joinCode(columnLines, { on: ",\n", trim: false })}
-});
-`;
-  }
-
-  // Emit the relations() block (returns null if no relations).
-  const relationsBlock = renderRelationsBlock(obj, ctx);
 
   // Int-backed enum codecs are declared BEFORE the table that references them.
   // Sorted by const name so output is deterministic regardless of field order.
-  const enumIntBlocks = [...enumIntTypes.values()]
-    .sort((a, b) => a.fnConstName.localeCompare(b.fnConstName))
-    .map((t) => renderEnumIntCustomType(t, importModule));
   if (declaredEnumIntCodecs !== undefined) {
     for (const name of enumIntTypes.keys()) declaredEnumIntCodecs.add(name);
+    if (usesDurationCodec) declaredEnumIntCodecs.add(DURATION_COLUMN_FN);
+  }
+  if (usesDurationCodec) writeDurationCustomType(w, dialect, importModule);
+  for (const t of [...enumIntTypes.values()].sort((a, b) => a.fnConstName.localeCompare(b.fnConstName))) {
+    writeEnumIntCustomType(w, t, importModule);
   }
 
-  const blocks: Code[] = [...enumIntBlocks, tableBlock];
-  if (relationsBlock !== null) blocks.push(relationsBlock);
-  return blocks.length === 1 ? blocks[0]! : joinCode(blocks, { on: "\n" });
+  w.blank();
+  w.open("export const ", varName, " = ", tableCall, "(", tableNameExpr, ", {");
+  for (const write of columnWriters) write(w);
+  if (callbackEntries.length > 0) w.close("}, (table) => ", arr(callbackEntries), ");");
+  else w.close("});");
+
+  // The relations() block (nothing when the entity has no relations).
+  writeRelationsBlock(w, obj, ctx);
+}
+
+/** One column of the table: its leading comment and docs, then `<key>: <column expression>,`. */
+function writeColumn(w: TsWriter, column: ColumnEntry, docsFor?: MetaField): void {
+  if (docsFor !== undefined) writeDocsFor(w, docsFor);
+  if (column.leadingComment !== undefined) w.line(`// ${column.leadingComment}`);
+  w.line(column.line, ",");
+}
+
+/** A rendered column: the `<key>: <expression>` line and the comment the mapper put above it. */
+interface ColumnEntry {
+  readonly line: Frag;
+  readonly leadingComment?: string | undefined;
 }
 
 interface FkInfo {
@@ -459,32 +585,42 @@ function buildFkMapForEntity(obj: MetaObject, ctx: RenderContext): Map<string, F
 }
 
 /**
- * Build the `primaryKey({ columns: [table.f1, table.f2] })` Code expression
- * for composite primary keys. Uses imp() so ts-poet tracks the import.
+ * Build the `primaryKey({ columns: [table.f1, table.f2] })` Frag expression
+ * for composite primary keys. Uses an import symbol so the writer tracks the import.
  */
 function buildCompositeKeyCallback(
   pkFieldNames: Set<string>,
   importModule: string,
-): Code {
-  const primaryKeySym = imp(`primaryKey@${importModule}`);
+): Frag {
+  const primaryKeySym = importName("primaryKey", importModule);
   const columnRefs = Array.from(pkFieldNames)
     .map((f) => `table.${f}`)
     .join(", ");
-  return code`${primaryKeySym}({ columns: [${columnRefs}] })`;
+  return frag(primaryKeySym, "({ columns: [", columnRefs, "] })");
 }
 
-/** Build a JS-style object literal string (not JSON.stringify which uses quoted keys).
- *  Array values get `as const` appended so Drizzle's text(...,{ enum: [...] })
- *  narrows the inferred column type to a literal union instead of bare `string`. */
-function inlineObjectLiteral(obj: Record<string, unknown>): string {
+/** Build a JS-style object literal string (not JSON.stringify, which quotes every key):
+ *  `{ length: 200 }`, not `{ "length": 200 }`. A key that is not a bare identifier keeps
+ *  its quotes. Array values get `as const` appended so Drizzle's text(...,{ enum: [...] })
+ *  narrows the inferred column type to a literal union instead of bare `string`. Shared by
+ *  the table template and the existing-view declaration (`view-decl.ts`). */
+export function inlineObjectLiteral(obj: Record<string, unknown>): string {
   const entries = Object.entries(obj).map(([k, v]) => {
-    const lit = JSON.stringify(v);
-    if (Array.isArray(v)) {
-      return `${k}: ${lit} as const`;
-    }
-    return `${k}: ${lit}`;
+    const name = /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
+    const lit = inlineLiteral(v);
+    return Array.isArray(v) ? `${name}: ${lit} as const` : `${name}: ${lit}`;
   });
   return `{ ${entries.join(", ")} }`;
+}
+
+/** A JSON value as a one-line TypeScript literal, spaced as it is written: `["a", "b"]`, `{ a: 1 }`. */
+function inlineLiteral(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(inlineLiteral).join(", ")}]`;
+  if (v !== null && typeof v === "object") {
+    const members = Object.entries(v).map(([k, x]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)}: ${inlineLiteral(x)}`);
+    return members.length === 0 ? "{}" : `{ ${members.join(", ")} }`;
+  }
+  return JSON.stringify(v);
 }
 
 /** Render one column line (field name + Drizzle column expression). */
@@ -497,7 +633,7 @@ function renderColumn(
   // §A6 — the column's physical name as an EXPRESSION: either the `<Entity>Names` constant
   // or the same literal as before. Passed in rather than derived here so one call site owns
   // the decision (and the equality check that makes it byte-safe).
-  dbNameExpr: Code,
+  dbNameExpr: Frag,
   field: MetaField,
   ctx: RenderContext,
   isPk: boolean,
@@ -511,20 +647,27 @@ function renderColumn(
   // FR-017 Tier 2 — TPH subtype-only column: force nullable (drop .notNull())
   // and suppress any DB default (other-subtype rows must stay NULL here).
   forceNullable: boolean = false,
-): Code {
+  // `field.object @storage: flattened`: the Drizzle KEY of a member's column (`shipToStreet`);
+  // absent, the key is the field's own name.
+  keyName: string = field.name,
+  // An increment key's declared `@sequenceStart` / `@sequenceName` (#544); absent, none.
+  pkSequence: { start?: number | undefined; name?: string | undefined } = {},
+): ColumnEntry {
   // An int-backed field.enum's column function is a LOCAL generated const (the
   // customType helper emitted into this same file), so it must not be imported
   // from drizzle-orm/*-core like a built-in column type would be.
   const fnSym =
     spec.enumIntCustomType !== undefined
       ? spec.enumIntCustomType.fnConstName
-      : imp(`${spec.fnName}@${spec.importModule}`);
+      : spec.durationCustomType !== undefined
+        ? spec.durationCustomType.fnConstName
+        : importName(spec.fnName, spec.importModule);
 
-  let baseCall: Code;
+  let baseCall: Frag;
   if (spec.fnOptions !== undefined && Object.keys(spec.fnOptions).length > 0) {
-    baseCall = code`${fnSym}(${dbNameExpr}, ${inlineObjectLiteral(spec.fnOptions)})`;
+    baseCall = frag(fnSym, "(", dbNameExpr, ", ", inlineObjectLiteral(spec.fnOptions), ")");
   } else {
-    baseCall = code`${fnSym}(${dbNameExpr})`;
+    baseCall = frag(fnSym, "(", dbNameExpr, ")");
   }
 
   let pkSuffix = "";
@@ -568,7 +711,7 @@ function renderColumn(
           spec.enumIntCustomType === undefined &&
           PG_IDENTITY_CAPABLE_FNS.has(spec.fnName)
         ) {
-          pkSuffix += ".generatedByDefaultAsIdentity()";
+          pkSuffix += `.generatedByDefaultAsIdentity(${identityOptionsLiteral(pkSequence)})`;
         }
       }
     } else if (pkGeneration === GENERATION_UUID) {
@@ -602,28 +745,28 @@ function renderColumn(
     modifiersStr += m;
   }
 
-  // sqlDefaultSegment must be a Code segment (not a raw string) so ts-poet tracks
-  // the `sql` import via imp(); a raw `.default(sql`...`)` would leave `sql`
+  // sqlDefaultSegment must be a Frag segment (not a raw string) so the writer tracks
+  // the `sql` import via importName(); a raw `.default(sql`...`)` would leave `sql`
   // unresolved in the generated file.
-  let sqlDefaultSegment: Code | null = null;
+  let sqlDefaultSegment: Frag | null = null;
   if (spec.defaultExpr !== undefined && !isPk && !forceNullable) {
     if (spec.defaultExpr.kind === "now") {
       if (ctx.dialect === "sqlite") {
-        const sqlSym = imp("sql@drizzle-orm");
+        const sqlSym = importName("sql", "drizzle-orm");
         // A timestamp column defaults to the ISO UTC form generated code writes, the same
         // expression `meta migrate` puts in the DDL (migrate-ts SQLITE_ISO_NOW).
         sqlDefaultSegment = field.subType === FIELD_SUBTYPE_TIMESTAMP
-          ? code`.default(${sqlSym}\`(${SQLITE_ISO_NOW})\`)`
-          : code`.default(${sqlSym}\`CURRENT_TIMESTAMP\`)`;
+          ? frag(".default(", sqlSym, "`(", SQLITE_ISO_NOW, ")`)")
+          : frag(".default(", sqlSym, "`CURRENT_TIMESTAMP`)");
       } else if (ctx.dialect === "mysql") {
         // MySQL's datetime builder has no defaultNow(); spell the expression default,
         // at the column's millisecond precision.
-        const sqlSym = imp("sql@drizzle-orm");
+        const sqlSym = importName("sql", "drizzle-orm");
         sqlDefaultSegment = field.subType === FIELD_SUBTYPE_TIMESTAMP
-          ? code`.default(${sqlSym}\`(CURRENT_TIMESTAMP(3))\`)`
+          ? frag(".default(", sqlSym, "`(CURRENT_TIMESTAMP(3))`)")
           : field.subType === FIELD_SUBTYPE_DATE
-            ? code`.default(${sqlSym}\`(CURRENT_DATE)\`)`
-            : code`.default(${sqlSym}\`(CURRENT_TIME)\`)`;
+            ? frag(".default(", sqlSym, "`(CURRENT_DATE)`)")
+            : frag(".default(", sqlSym, "`(CURRENT_TIME)`)");
       } else {
         modifiersStr += `.defaultNow()`;
       }
@@ -637,19 +780,19 @@ function renderColumn(
         ? `.$defaultFn(() => [${spec.defaultExpr.elements.join(", ")}])`
         : `.default([${spec.defaultExpr.elements.join(", ")}])`;
     } else if (spec.defaultExpr.kind === "sqlExpr") {
-      const sqlSym = imp("sql@drizzle-orm");
+      const sqlSym = importName("sql", "drizzle-orm");
       // Raw SQL keyword/expression — emit as sql`<raw>` for both dialects. This
       // is also the always-typechecks fallback for an array @default whose shape
       // parseArrayDefault couldn't safely model.
-      sqlDefaultSegment = code`.default(${sqlSym}\`${spec.defaultExpr.raw}\`)`;
+      sqlDefaultSegment = frag(".default(", sqlSym, "`", spec.defaultExpr.raw, "`)");
     } else {
       // literal
       modifiersStr += `.default(${JSON.stringify(spec.defaultExpr.value)})`;
     }
   }
 
-  // FK .references() uses imp() so ts-poet tracks the cross-entity import.
-  let fkRefSegment: Code | null = null;
+  // FK .references() uses imp() so the writer tracks the cross-entity import.
+  let fkRefSegment: Frag | null = null;
   if (fkInfo !== undefined && !isPk) {
     // Always annotate the .references() callback with the dialect's Any*Column return
     // type. Drizzle needs this to break circular type inference — not only for
@@ -661,11 +804,11 @@ function renderColumn(
     const anyColType = dialectModule(ctx.dialect).anyColumn;
     // Used only as a return-type annotation → type-only import (t:) so it emits
     // `import type` and doesn't fail tsc under `verbatimModuleSyntax` (TS1484). (#165)
-    const anyColSym = imp(`t:${anyColType}@${spec.importModule}`);
+    const anyColSym = importType(anyColType, spec.importModule);
     if (fkInfo.targetEntityName === currentEntityName) {
       // Self-referential FK (e.g. createdBy → this same table): reference the local
       // table const directly — NOT a self-import.
-      fkRefSegment = code`.references((): ${anyColSym} => ${fkInfo.targetVarName}.${fkInfo.targetPkField})`;
+      fkRefSegment = frag(".references((): ", anyColSym, " => ", fkInfo.targetVarName, ".", fkInfo.targetPkField, ")");
     } else {
       const targetSpec = crossEntitySpecifier(
         ctx.outputLayout,
@@ -674,8 +817,8 @@ function renderColumn(
         fkInfo.targetEntityName,
         ctx.extStyle,
       );
-      const targetVarSym = imp(`${fkInfo.targetVarName}@${targetSpec}`);
-      fkRefSegment = code`.references((): ${anyColSym} => ${targetVarSym}.${fkInfo.targetPkField})`;
+      const targetVarSym = importName(fkInfo.targetVarName, targetSpec);
+      fkRefSegment = frag(".references((): ", anyColSym, " => ", targetVarSym, ".", fkInfo.targetPkField, ")");
     }
   }
 
@@ -693,44 +836,104 @@ function renderColumn(
       : `.$defaultFn(() => new Date().toISOString())`
     : "";
 
-  // $type<E[]>() chain — emitted as Code (not a string modifier) so ts-poet can
+  // $type<E[]>() chain — emitted as Frag (not a string modifier) so the writer can
   // hoist the cross-module type import for objectRef variants. Positioned
   // immediately after the baseCall so the chain reads `.text(...).$type<...>().notNull()...`
   // which Drizzle accepts in any order but is conventional for "type narrowing
   // first."
-  // Resolve a VO name → an imported type symbol (shared layout/package/extStyle-aware
-  // helper, so the .$type<VO> import matches the field's TS type + Zod schema).
-  // ADR-0044/#228 — resolve the field's @objectRef to the value object's EMITTED
-  // name (bare when unique in the run, package-qualified on a cross-package
-  // short-name collision), resolved package-locally from the FIELD's declaring
-  // package. `name` (the bare dollarTypeRef name) is the byte-identical fallback
-  // when the ref doesn't resolve to an emitted value object.
+  // The field's `@objectRef` → an imported type symbol, through the shared
+  // layout/package/extStyle-aware helper so the .$type<VO> import matches the field's TS type
+  // + Zod schema. An unresolved ref falls back to the bare dollarTypeRef `name` in this package.
   const voSym = (name: string) => {
     const refRaw = field.attr(FIELD_ATTR_OBJECT_REF);
-    const emitted = typeof refRaw === "string"
-      ? ctx.resolveValueObjectName(field)
-      : name;
-    return imp(`t:${emitted}@${valueObjectModuleSpecifier(emitted, ctx.packageOf, entityPackage, ctx.outputLayout, ctx.extStyle)}`);
+    return typeof refRaw === "string"
+      ? valueObjectFieldImport(ctx, field, entityPackage, "", true)
+      : importType(name, valueObjectModuleSpecifier(undefined, name, entityPackage, ctx.outputLayout, ctx.extStyle));
   };
 
-  let dollarTypeSegment: Code | string = "";
+  let dollarTypeSegment: Frag | string = "";
   if (spec.dollarTypeRef !== undefined) {
     const ref = spec.dollarTypeRef;
     if (ref.kind === "scalar") {
       dollarTypeSegment = `.$type<${ref.tsType}${ref.array ? "[]" : ""}>()`;
     } else if (ref.kind === "objectRef") {
       const refSym = voSym(ref.name);
-      dollarTypeSegment = ref.array ? code`.$type<${refSym}[]>()` : code`.$type<${refSym}>()`;
+      dollarTypeSegment = ref.array ? frag(".$type<", refSym, "[]>()") : frag(".$type<", refSym, ">()");
     } else {
       // field.map → Record<string, V>; V is a scalar or a hoisted value-object.
       dollarTypeSegment = "scalar" in ref.value
         ? `.$type<Record<string, ${ref.value.scalar}>>()`
-        : code`.$type<Record<string, ${voSym(ref.value.objectRef)}>>()`;
+        : frag(".$type<Record<string, ", voSym(ref.value.objectRef), ">>()");
     }
   }
 
-  const columnLine = code`  ${field.name}: ${baseCall}${dollarTypeSegment}${modifiersStr}${autoSetSuffix}${sqlDefaultSegment ?? ""}${fkRefSegment ?? ""}`;
-  return spec.leadingComment !== undefined
-    ? code`  // ${spec.leadingComment}\n${columnLine}`
-    : columnLine;
+  return {
+    line: frag(keyName, ": ", baseCall, dollarTypeSegment, modifiersStr, autoSetSuffix, sqlDefaultSegment ?? "", fkRefSegment ?? ""),
+    leadingComment: spec.leadingComment,
+  };
+}
+
+/**
+ * rc.21 fix round (I1) — the enum CHECKs of a TPH column several sibling subtypes declare with
+ * different checks (each owner a distinct field node), one per owner, guarded by the discriminator
+ * values of the subtypes carrying that node and named `<table>_<declarer>_<col>_chk` (a declared
+ * `@constraintName` kept): the text `meta migrate` derives (expected-schema.ts buildChecks), up to
+ * the quoting its comparator ignores. Undefined when one node owns the column, or every owner's
+ * CHECK is the same: the caller emits the plain one.
+ */
+function guardedSiblingEnumChecks(
+  obj: MetaObject, fieldName: string, tableName: string, ctx: RenderContext,
+): CheckEntry[] | undefined {
+  const plan = tphPlan(obj, ctx.loadedRoot);
+  if (plan === null) return undefined;
+  const subs = [...plan.subtypes].sort((a, b) => (a.entity.name < b.entity.name ? -1 : a.entity.name > b.entity.name ? 1 : 0));
+  const owners: { node: MetaField; values: string[] }[] = [];
+  for (const st of subs) {
+    // ADR-0039: resolving — a field on an abstract level or a parent subtype is a column too.
+    const node = st.entity.fields().find((f) => f.name === fieldName);
+    if (node === undefined) continue;
+    const owner = owners.find((o) => o.node === node);
+    if (owner === undefined) owners.push({ node, values: [st.value] });
+    else owner.values.push(st.value);
+  }
+  if (owners.length < 2) return undefined;
+  const specs = owners.map((o) => mapColumnType(o.node, ctx.dialect, ctx.columnNamingStrategy, ctx.timestampMode));
+  if (specs.every((sp) => sp.checkConstraint === specs[0]!.checkConstraint)) return undefined;
+  const disc = obj.fields().find((f) => f.name === plan.discriminatorField);
+  const discCol = disc === undefined ? plan.discriminatorField
+    : mapColumnType(disc, ctx.dialect, ctx.columnNamingStrategy, ctx.timestampMode).dbName;
+  const literal = (value: string): string => {
+    const ints = disc === undefined ? undefined : intValueMapOf(disc);
+    const n = ints?.[value];
+    if (typeof n === "number") return String(n);
+    const stored = disc === undefined ? value : storedEnumValue(disc, value);
+    return `'${stored.replace(/'/g, "''")}'`;
+  };
+  const out: CheckEntry[] = [];
+  owners.forEach((o, i) => {
+    const check = specs[i]!.checkConstraint;
+    if (check === undefined) return;
+    const unless = o.values.length === 1
+      ? `"${discCol}" <> ${literal(o.values[0]!)}`
+      : o.values.map((v) => `("${discCol}" <> ${literal(v)})`).join(" AND ");
+    const declared = o.node.attr(VALIDATOR_ATTR_CONSTRAINT_NAME);
+    // rc.21 (N2): a qualified default name is fitted to Postgres's 63-byte limit, as migrate fits it.
+    const qualified = `${tableName}_${(o.node.parent?.name ?? "subtype").toLowerCase()}_${specs[i]!.dbName}_chk`;
+    const name = typeof declared === "string" && declared.length > 0
+      ? declared
+      : ctx.dialect === "postgres" ? fitPgIdentifier(qualified) : qualified;
+    out.push({ name: frag(JSON.stringify(name)), expr: frag("(", unless, ") OR (", check, ")"), key: name, text: `(${unless}) OR (${check})` });
+  });
+  return out;
+}
+
+/**
+ * Drizzle's identity options for what the model declares, the same two meta migrate writes
+ * (`SEQUENCE NAME … START WITH n`): `{ name: "Old_Id_seq", startWith: 1000 }`, or nothing.
+ */
+function identityOptionsLiteral(seq: { start?: number | undefined; name?: string | undefined }): string {
+  const parts: string[] = [];
+  if (seq.name !== undefined) parts.push(`name: ${JSON.stringify(seq.name)}`);
+  if (seq.start !== undefined) parts.push(`startWith: ${seq.start}`);
+  return parts.length === 0 ? "" : `{ ${parts.join(", ")} }`;
 }

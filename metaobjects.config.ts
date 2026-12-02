@@ -15,7 +15,7 @@ import { barrel } from "./codegen/generators/barrel";
 //     artifact appears by itself the day an object gains a source.rdb, rather than being
 //     the thing nobody remembers to add. (Since 1.0.x `meta gen` reports it on every run
 //     as "1 wired generator(s) matched nothing and wrote no file: names" — expected here.)
-import { promptRender, renderHelper, namesFile, docsFile, apiDocsFile } from "@metaobjectsdev/codegen-ts/generators";
+import { promptRender, renderHelper, namesFile, docsSiteFile, apiDocsFile } from "@metaobjectsdev/codegen-ts/generators";
 // smon's own metamodel vocabulary (Task 5) — adapter.notify + probe.bash.
 import { smonMonitorTypes } from "./codegen/smon-provider";
 // smon's own codegen (Task 7) — walks adapter.notify / probe.bash nodes and
@@ -45,11 +45,14 @@ export default defineConfig({
     notifyRegistry(),
     probeRoster(),
     monitorDocs(),
-    docsFile(),
+    // title pinned: its default is the checkout directory's name, which would make the site
+    // differ between clones (and the drift test's temp copy).
+    docsSiteFile({ title: "smon" }),
     apiDocsFile(),
   ],
-  // Documentation is a generator now (1.1.0): the model pages and the api reference are
-  // entries in `generators`, written to the target named `docs`. The 1.0 "agent" surface
+  // Documentation is a generator now (1.1.0): the model explorer (`docsSiteFile()`, which
+  // replaced the per-object `docsFile()` pages in 1.3.0) and the api reference are entries in
+  // `generators`, written to the target named `docs`. The 1.0 "agent" surface
   // emitted nothing for smon (no physical schema, UI or requirement ledger), so it is not
   // listed; add agentDocsFile() / requirementsFile() if that changes.
   targets: {

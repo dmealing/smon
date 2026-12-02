@@ -78,7 +78,7 @@ const DOCS_OUTPUT_PATH = "generated/monitoring.md";
 export function monitorDocs(): Generator {
   return {
     name: "monitor-docs",
-    // Documentation target (1.1.0): written under targets.docs.outDir, beside the model pages.
+    // Documentation target (1.1.0): written under targets.docs.outDir, beside the model explorer.
     target: "docs",
     generate: (ctx) => {
       const adapters = ctx.loadedRoot.childrenOfSubType(TYPE_ADAPTER, ADAPTER_SUBTYPE_NOTIFY);

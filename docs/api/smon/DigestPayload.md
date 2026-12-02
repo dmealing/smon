@@ -2,8 +2,6 @@
 
 # DigestPayload API
 
-**Model / metadata:** [DigestPayload](../DigestPayload.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

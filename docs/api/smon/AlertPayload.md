@@ -2,8 +2,6 @@
 
 # AlertPayload API
 
-**Model / metadata:** [AlertPayload](../AlertPayload.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

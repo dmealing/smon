@@ -10,7 +10,8 @@
 //             are owned here.
 
 import type { MetaData } from "@metaobjectsdev/metadata";
-import { formatTs, GENERATED_HEADER, GENERATED_EDIT_NOTE, type Generator } from "@metaobjectsdev/codegen-ts";
+import { GENERATED_HEADER, GENERATED_EDIT_NOTE, type Generator } from "@metaobjectsdev/codegen-ts";
+import { arrayProperty, objectKey } from "./ts-literal";
 
 const TYPE_PROBE = "probe";
 const PROBE_SUBTYPE_BASH = "bash";
@@ -35,8 +36,8 @@ function renderProbeEntry(node: MetaData): { key: string; body: string } {
 
   const body = [
     `    script: ${JSON.stringify(script)},`,
-    `    tags: ${JSON.stringify(tags)},`,
-    `    configKeys: ${JSON.stringify(configKeys)},`,
+    arrayProperty("    ", "tags", tags),
+    arrayProperty("    ", "configKeys", configKeys),
   ].join("\n");
   return { key: script, body };
 }
@@ -48,7 +49,7 @@ function renderRoster(probes: readonly MetaData[]): string {
   const sorted = [...probes].sort((a, b) => a.name.localeCompare(b.name));
   const entries = sorted
     .map(renderProbeEntry)
-    .map(({ key, body }) => `  ${JSON.stringify(key)}: {\n${body}\n  },`)
+    .map(({ key, body }) => `  ${objectKey(key)}: {\n${body}\n  },`)
     .join("\n");
 
   return `// ${GENERATED_HEADER} — ${GENERATED_EDIT_NOTE}
@@ -72,7 +73,7 @@ export function probeRoster(): Generator {
       return [
         {
           path: "probes/roster.ts",
-          content: await formatTs(renderRoster(probes)),
+          content: renderRoster(probes),
         },
       ];
     },

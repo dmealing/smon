@@ -10,7 +10,8 @@
 //   - Zod Insert/Update schemas
 //   - Insert/Update types
 
-import { code, imp, joinCode, type Code } from "@metaobjectsdev/codegen-ts/engine";
+import { frag, importName, importType, type Frag, type TsImport } from "@metaobjectsdev/codegen-ts/engine";
+import { TsWriter } from "@metaobjectsdev/codegen-ts/engine";
 import {
   MetaField, MetaObject, type MetaRoot, isMetaObject,
   FIELD_ATTR_OBJECT_REF, stripPackage, resolveColumnName, resolveTableSchema,
@@ -19,13 +20,13 @@ import { projectionViewName } from "@metaobjectsdev/codegen-ts/engine";
 import { GENERATED_HEADER, GENERATED_EDIT_NOTE } from "@metaobjectsdev/codegen-ts/engine";
 import type { ColumnNamingStrategy } from "@metaobjectsdev/codegen-ts/engine";
 import type { RenderContext } from "@metaobjectsdev/codegen-ts/engine";
-import { valueObjectModuleSpecifier } from "@metaobjectsdev/codegen-ts/engine";
+import { valueObjectFieldImport } from "@metaobjectsdev/codegen-ts/engine";
 import type { Dialect } from "@metaobjectsdev/codegen-ts/engine";
-import { physicalNameExpr, sourceSchemaExpr, type ObjectNames } from "@metaobjectsdev/codegen-ts/engine";
-import { renderFilterAllowlist, renderSortAllowlist } from "./filter-allowlist.js";
-import { renderFilterType } from "./filter-type.js";
+import { columnExpr, physicalNameExpr, sourceSchemaExpr, type ObjectNames } from "@metaobjectsdev/codegen-ts/engine";
+import { writeFilterAllowlist, writeSortAllowlist } from "./filter-allowlist.js";
+import { writeFilterType } from "./filter-type.js";
 import { buildUiFieldDescriptor, resourcePath } from "@metaobjectsdev/codegen-ts/engine";
-import { renderExistingViewDecl, renderViewReadZodObject } from "./view-decl.js";
+import { writeExistingViewDecl, writeViewReadZodObject } from "./view-decl.js";
 import { primaryIdentityFieldNames } from "./zod-validators.js";
 import { effectivePackage } from "@metaobjectsdev/codegen-ts/engine";
 
@@ -64,16 +65,16 @@ export interface ProjectionDeclOpts {
    */
   readonly includeViewDecl?: boolean;
   /**
-   * §A6 — the resolved names artifact for this projection plus the ts-poet symbol
-   * reference (`imp()`'d import of `<Projection>Names`), when the names generator is
-   * in the run. Built by the caller via `resolveObjectNames` + `imp(...)` — the same
+   * §A6 — the resolved names artifact for this projection plus the symbol
+   * reference (the imported `<Projection>Names`), when the names generator is
+   * in the run. Built by the caller via `resolveObjectNames` + `importName(...)` — the same
    * pair `drizzle-schema.ts` builds — so this file never resolves names itself; it
    * only decides, per field, whether to reference the constant or fall back to the
    * literal (a lookup MISS, never a divergence — `primaryRdbSource` already refused any
    * object whose `@role: primary` sources disagree on a physical name). Threaded into `renderExistingViewDecl`
    * too, since a projection's primary source IS the view its `sources.primary.view` names.
    */
-  readonly names?: { readonly resolved: ObjectNames; readonly symbol: Code } | undefined;
+  readonly names?: { readonly resolved: ObjectNames; readonly symbol: Frag } | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -101,27 +102,30 @@ export function renderProjectionDecl(
   root: MetaRoot,
   opts: ProjectionDeclOpts,
 ): string {
+  const w = new TsWriter();
+  writeProjectionDecl(w, projection, root, opts);
+  return w.toString();
+}
+
+/** Write {@link renderProjectionDecl}'s module, header included, into `w`. */
+export function writeProjectionDecl(
+  w: TsWriter,
+  projection: MetaObject,
+  root: MetaRoot,
+  opts: ProjectionDeclOpts,
+): void {
   const { dialect, columnNamingStrategy, timestampMode = "string", allowlists = true, ctx, includeViewDecl = true, names } = opts;
 
-  // ADR-0044/#228 — resolve a projection field's `@objectRef` to the value object's
-  // EMITTED name + module TOGETHER (lock-step): bare when unique in the run,
-  // package-qualified on a cross-package short-name collision, so the projection's
-  // VO import matches the entity's. Layout/package/extStyle-aware when a render
-  // context is present, else a flat same-dir import (zodFieldExpr's fallback).
+  // A projection field's `@objectRef`: the bound value object's import, under its local name,
+  // so the projection's VO import matches the entity's. Layout/package/extStyle-aware when a
+  // render context is present, else a flat same-dir import (zodFieldExpr's fallback).
   const projectionPkg = effectivePackage(projection);
-  const voRef = (field: MetaField): { name: string; module: string } => {
+  const voRef = (field: MetaField, suffix: string, typeOnly: boolean): TsImport => {
+    if (ctx) return valueObjectFieldImport(ctx, field, projectionPkg, suffix, typeOnly);
     const ref = field.attr(FIELD_ATTR_OBJECT_REF);
-    const rawRef = typeof ref === "string" ? ref : "";
-    const name = ctx
-      ? ctx.resolveValueObjectName(field)
-      : stripPackage(rawRef);
-    const module = ctx
-      ? valueObjectModuleSpecifier(name, ctx.packageOf, projectionPkg, ctx.outputLayout, ctx.extStyle)
-      : `./${name}.js`;
-    return { name, module };
+    const name = stripPackage(typeof ref === "string" ? ref : "");
+    return (typeOnly ? importType : importName)(`${name}${suffix}`, `./${name}.js`);
   };
-
-  const z = imp("z@zod");
 
   // Read-model generation needs only the view name — NOT the join/DDL
   // resolution. Deriving it directly (instead of via extractViewSpec) lets a
@@ -147,7 +151,7 @@ export function renderProjectionDecl(
   // inherited fields are not duplicated.
   for (const f of projection.ownFields()) allFields.push(f);
 
-  const constFieldLines: Code[] = allFields.map((f) => {
+  const constFieldLines: Frag[] = allFields.map((f) => {
     // §A4: resolveColumnName, NOT columnNameFromField — the latter takes a string and so
     // cannot read @column, silently substituting the naming strategy's answer for a
     // declared or inherited physical name. ADR-0039: resolving accessor, so a projection
@@ -156,11 +160,8 @@ export function renderProjectionDecl(
     // A6 — reference the constant whenever the artifact is in the run AND carries this
     // field. A lookup MISS (a TPH subtype field the base's names artifact never saw) is
     // normal, not a divergence — fall back to the literal, same as every other §A6 site.
-    const namesEntry = names?.resolved.fields[f.name];
-    const dbColExpr: Code =
-      names !== undefined && namesEntry !== undefined
-        ? code`${names.symbol}.fields.${f.name}.column`
-        : code`${JSON.stringify(dbCol)}`;
+    // A flattened field has no `column` of its own (its members do), so it takes the literal.
+    const dbColExpr: Frag = columnExpr(names, f.name, dbCol);
     // #356 — a projection's descriptor is the same shape the entity descriptor emits,
     // and now literally the SAME derivation: `buildUiFieldDescriptor` is what
     // `renderEntityConstants` reads, so the view kind, the label and the currency meta
@@ -169,11 +170,11 @@ export function renderProjectionDecl(
     // subset of one descriptor rather than a second answer — and `dbCol`, which only a
     // view-backed const carries, is added.
     const ui = buildUiFieldDescriptor(f);
-    const baseEntry = code`name: ${JSON.stringify(ui.name)}, label: ${JSON.stringify(ui.label)}, view: ${JSON.stringify(ui.view)}, dbCol: ${dbColExpr}`;
+    const baseEntry = frag(`name: ${JSON.stringify(ui.name)}, label: ${JSON.stringify(ui.label)}, view: ${JSON.stringify(ui.view)}, dbCol: `, dbColExpr);
     if (ui.currency !== undefined) {
-      return code`  ${f.name}: { ${baseEntry}, currency: ${JSON.stringify(ui.currency.currency)}, locale: ${JSON.stringify(ui.currency.locale)} },`;
+      return frag(`${f.name}: { `, baseEntry, `, currency: ${JSON.stringify(ui.currency.currency)}, locale: ${JSON.stringify(ui.currency.locale)} },`);
     }
-    return code`  ${f.name}: { ${baseEntry} },`;
+    return frag(`${f.name}: { `, baseEntry, " },");
   });
 
   const projName = projection.name;
@@ -193,48 +194,38 @@ export function renderProjectionDecl(
   // for a projection declaring a role:replica read-only source BEFORE its role:primary
   // one used to return a different, declaration-order-dependent string. That is why
   // both spellings here must come from the constant rather than from two resolvers.
-  const viewLine: Code = code`$view:      ${physicalNameExpr(names, viewName, projection)}`;
+  const viewLine: Frag = frag("$view: ", physicalNameExpr(names, viewName, projection));
   // @schema for the view binding below. postgres-only downstream (view-decl gates on dialect).
   const projectionSchema = resolveTableSchema(projection);
 
   // The projection's primary-identity fields type non-null in the view decl +
   // read schema even without @required (a PK is never NULL; see ViewDeclOpts).
   const pkFieldNames: ReadonlySet<string> = new Set(primaryIdentityFieldNames(projection));
-  const sections: Code[] = [
-    ...(includeViewDecl
-      ? [renderExistingViewDecl(allFields, physicalNameExpr(names, viewName, projection), `${camelName}View`, {
-          dialect, columnNamingStrategy, timestampMode, voRef, pkFieldNames, names,
-          // A projection's own artifact names its own view, so the constant IS this view's
-          // schema — unlike the write-through replica case in entity-file.ts.
-          schema: projectionSchema === undefined ? undefined
-            : sourceSchemaExpr(names) ?? projectionSchema,
-        })]
-      : []),
-    code`
-export const ${projName}Schema = ${renderViewReadZodObject(allFields, {
-  dialect, columnNamingStrategy, timestampMode, voRef, pkFieldNames,
-})};
-`,
-    code`
-export type ${projName} = ${z}.infer<typeof ${projName}Schema>;
-`,
-    code`
-export const ${projName} = {
-  $entity:    ${JSON.stringify(projName)},
-  ${viewLine},
-  $path:      ${JSON.stringify(path)},
-${joinCode(constFieldLines, { on: "\n" })}
-} as const;
-`,
-    ...(allowlists
-      ? [renderFilterAllowlist(projection, undefined, ctx), renderSortAllowlist(projection, undefined, ctx)]
-      : []),
-    renderFilterType(projection),
-  ];
-
-  const body = joinCode(sections, { on: "\n" }).toString();
-  const header =
-    `// ${GENERATED_HEADER} — ${GENERATED_EDIT_NOTE}\n` +
-    `// Source metadata: ${projName} (${projection.fqn()})\n`;
-  return header + body;
+  w.header(`// ${GENERATED_HEADER} — ${GENERATED_EDIT_NOTE}`, `// Source metadata: ${projName} (${projection.fqn()})`);
+  if (includeViewDecl) {
+    writeExistingViewDecl(w, allFields, physicalNameExpr(names, viewName, projection), `${camelName}View`, {
+      dialect, columnNamingStrategy, timestampMode, voRef, pkFieldNames, names,
+      // A projection's own artifact names its own view, so the constant IS this view's
+      // schema — unlike the write-through replica case in entity-file.ts.
+      schema: projectionSchema === undefined ? undefined
+        : sourceSchemaExpr(names) ?? projectionSchema,
+    });
+  }
+  w.blank();
+  writeViewReadZodObject(w, allFields, { dialect, columnNamingStrategy, timestampMode, voRef, pkFieldNames },
+    `export const ${projName}Schema = `, ";");
+  w.blank();
+  w.line(`export type ${projName} = ${w.use("z", "zod")}.infer<typeof ${projName}Schema>;`);
+  w.blank();
+  w.block(`export const ${projName} = {`, () => {
+    w.line(`$entity: ${JSON.stringify(projName)},`);
+    w.line(viewLine, ",");
+    w.line(`$path: ${JSON.stringify(path)},`);
+    for (const line of constFieldLines) w.line(line);
+  }, "} as const;");
+  if (allowlists) {
+    writeFilterAllowlist(w, projection, undefined, ctx);
+    writeSortAllowlist(w, projection, undefined, ctx);
+  }
+  writeFilterType(w, projection, undefined, ctx?.loadedRoot);
 }

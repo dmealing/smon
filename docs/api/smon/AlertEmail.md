@@ -2,8 +2,6 @@
 
 # AlertEmail API
 
-**Model / metadata:** [AlertEmail](../AlertEmail.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Setup
