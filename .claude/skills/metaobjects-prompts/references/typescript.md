@@ -183,12 +183,13 @@ MetaObjects generates **no** provider/LLM-call layer and never will — the call
 commodity the ecosystem already solves, and a maintained vendor wrapper would just
 chase SDK churn (ADR-0024). You bring the caller; MetaObjects owns the typed
 render → parse → record. For the call step, plug the idiomatic library into the
-one-method `LlmClient` seam from `@metaobjectsdev/ai-runtime`:
+one-method `LlmClient` seam. The `trace-helper` generator writes it into your project, in
+`llm-call.ts` beside the helpers (no package to install):
 
 ```ts
 import { generateText } from "ai";              // Vercel AI SDK — recommended
 import { anthropic } from "@ai-sdk/anthropic";
-import type { LlmClient } from "@metaobjectsdev/ai-runtime";
+import type { LlmClient } from "./generated/llm-call";  // where trace-helper wrote it
 
 export const llm: LlmClient = {
   async complete({ prompt, model, system }) {
@@ -204,10 +205,10 @@ output, the de-facto TS standard. Single-provider apps can implement `complete`
 directly over `@anthropic-ai/sdk` / `openai`; heavy chains can use LangChain.js —
 the seam is one method either way.
 
-With a client in hand, the generated `record<Entity>` helper (the `trace-helper`
-generator) and `@metaobjectsdev/ai-runtime`'s `callLlm` do render → call → **typed
-trace persist** in one call, recording request/response as typed value objects in
-your own DB. The parser above is the standalone receive side if you don't want the
+With a client in hand, the generated `call<Entity>` helper (the `trace-helper`
+generator) does render → call → **typed trace persist** in one call, recording
+request/response as typed value objects in your own DB; `record<Entity>` persists a
+call you made yourself. The parser above is the standalone receive side if you don't want the
 recorder.
 
 ## Drift gate
@@ -233,12 +234,10 @@ list with `{% if items | length %}` when the same template must render in Python
 
 ## See which fields a template consumes
 
-List `docsFile()` in `generators` and run `meta gen` to emit the model surface to the
-`docs` target — one page per `template.*` at `<outDir>/<Template>.md`. Each template page
-has a `## Template source` section that shows the Mustache source with every `{{var}}`
-linked to that field's doc page (`<outDir>/<Owner>.md#field-<name>`), plus a variables
-table — so you can see exactly which payload fields a template reads. Those links are
-build-time drift-gated against the render `verify()` engine, so a link can't claim a
-field that `verify()` would reject. (`docsFile()` writes the model surface; `apiDocsFile()`
-writes the SDK/API surface, by default under `api/` of the same target — both are ordinary
-entries in `generators`, there is no separate docs command.)
+List `docsSiteFile()` in `generators` and run `meta gen`: the model explorer (`docs-site`,
+under `site/` of the `docs` target) shows each `template.*` with its payload fields, so you can
+see which fields a template reads. `meta verify --templates` is the drift gate: it checks
+each `{{var}}` against the render `verify()` engine, so a template can't name a field that
+`verify()` would reject. (The per-object Markdown pages `docsFile()` wrote were removed in
+1.3.0. `apiDocsFile()` writes the SDK/API surface, by default under `api/` of the `docs`
+target; both are ordinary entries in `generators`, there is no separate docs command.)
