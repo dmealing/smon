@@ -27,7 +27,7 @@ tested repository generator),
 For any output the model describes and no reference emits, start here:
 
 ```bash
-meta generator new openapi --scope model   # entity (default) | package | model
+meta generator new data-dictionary --scope model   # entity (default) | package | model
 meta gen                                   # runs it — it already emits JSON per unit
 meta verify --codegen                      # gates it; nothing to register
 npx tsc -p tsconfig.codegen.json           # typecheck it; meta gen loads it untyped
@@ -48,7 +48,9 @@ Everything a generator reads comes from `@metaobjectsdev/codegen-ts`: `perEntity
 `perPackage` / `perModel`, `isAbstract`, `hasAnyRdbSource`, `isProjection`,
 `servesReadApi` / `servesWriteApi`, `objectRefTarget`, `enumValues`, `effectivePackage`,
 `packageToPath`, `servedPath`, `toCamelCase` / `toPascalCase` / `toSnakeCase` /
-`pluralize`, and `formatTs` for TypeScript output. The config's `apiPrefix` is
+`pluralize`. (`formatTs` was removed in 1.3.0: replace each `await formatTs(text)` with `text` or
+your own formatter; see `docs/features/migrations/owned-generators-1.2-to-1.3.md` in the
+MetaObjects repository.) The config's `apiPrefix` is
 `ctx.renderContext?.apiPrefix`. Worked JSON Schema and OpenAPI 3.1 generators to copy:
 `docs/recipes/generators/typescript/` in the MetaObjects repository.
 
@@ -58,6 +60,11 @@ Everything a generator reads comes from `@metaobjectsdev/codegen-ts`: `perEntity
 npm install --save-dev @metaobjectsdev/cli @metaobjectsdev/codegen-ts
 npm install            @metaobjectsdev/metadata @metaobjectsdev/runtime-ts
 ```
+
+`drizzle-orm` and `zod` are optional peers of `@metaobjectsdev/codegen-ts`, so npm does not install
+them with the CLI. Install them when a generator you take writes code that imports them.
+`meta gen --list --format json` gives each generator's `install.dev` and `install.runtime`, and
+`meta eject <name>...` prints the consolidated install set.
 
 For the React + TanStack codegen packages, also:
 
@@ -88,7 +95,7 @@ export default defineConfig({
   dialect: "postgres",                 // "postgres" | "sqlite" | "d1" | "mysql" (mysql: codegen + runtime; migrate does not own it)
   // orm: "prisma",                    // keep Prisma: contract-only targets + prismaSchemaFile(); see `typescript-prisma.md`
   extStyle: "js",                      // "js" (default) for Node ESM / plain tsc; "none" for a bundler-resolution toolchain — see `owning-generators.md` "Your framework isn't the default"
-  apiPrefix: "/api",                   // flows to routes AND client fetch URLs
+  apiPrefix: "/api",                   // where the generated routes mount; the web client sets `baseUrl` on its fetcher provider
   timestampMode: "string",             // "string" (default, ISO-8601 wire contract) | "date" (Drizzle native Date)
   pluralizeCollections: true,          // default; table VARS auto-pluralize (AgentConfig → agentConfigs)
   collectionNameOverrides: {           // per-entity escape hatch for names the rule gets wrong
@@ -141,18 +148,19 @@ package, and an owned copy imports it from `@metaobjectsdev/codegen-ts/engine`.
 
 Some ejectable entries behave differently from the rest:
 
-- **`docs`, `api-docs`, `requirements` and `agent-docs` are run by `meta gen`, like any
+- **`api-docs`, `requirements` and `agent-docs` are run by `meta gen`, like any
   other entry.** There is no separate docs command (removed in 1.1.0, ADR-0034 Amendment
-  9): list `docsFile()`, `apiDocsFile()`, `requirementsFile()` and `agentDocsFile()` in
+  9): list `apiDocsFile()`, `requirementsFile()` and `agentDocsFile()` in
   `generators` the same way you list `entityFile()`. Each defaults to a target named
   `docs` (`targets.docs.outDir`) unless given its own `target`, and a run that lists one
   while `targets` has no `docs` entry is refused, naming the generator. To change the
-  pages, `meta eject docs` (or `api-docs`, `requirements`, `agent-docs`) and list the copy
+  pages, `meta eject api-docs` (or `requirements`, `agent-docs`) and list the copy
   in `generators` in place of the packaged factory — there is no separate `docs` block to
-  put it in. To change only a page's wording, put your own
-  `templates/docs/entity-page.md.mustache` in the project instead. Full reference:
+  put it in. To change only a page's wording, point the factory's `templates` option at your own
+  directory. For people, list `docsSiteFile()` (the model explorer); `docsFile()` (per-object
+  Markdown pages) was removed in 1.3.0 and `meta gen` refuses it. Full reference:
   `typescript-docs.md`.
-- **The ER diagram comes from `docsFile()`** (overview page, and each entity's page). The
+- **The ER diagram is in the model explorer** (`docsSiteFile()`). The
   standalone `mermaidErDiagram()` / `"mermaid-er"` generator was removed in 1.1; a config
   that still wires it fails with a message saying so. Remove it and run `meta gen`.
 - **`shared-model` ejects with its artifact builder.** The copy decides which source files
@@ -162,8 +170,8 @@ Some ejectable entries behave differently from the rest:
   every consumer.
 
 In an owned generator, read the project's own files through `ctx.inputRoot`. Under
-`meta verify --codegen` the run writes into a temporary tree and `ctx.projectRoot` is that
-tree; under a plain `meta gen` it is the directory that holds `metaobjects.config.ts`.
+`meta verify --codegen` the run renders in memory; `ctx.projectRoot` is the real project root,
+the directory that holds `metaobjects.config.ts`, as it is under a plain `meta gen`.
 
 **`requirementTests()` — one test stub per requirement the model claims.** A recommended
 approach, not a contract: a `live` or `partial` requirement gets a stub that fails until
@@ -189,7 +197,7 @@ reports a file count for your own model; a table in a document cannot do either.
 | `promptRender()` | `render<Name>()` per `template.prompt` |
 | `outputParser()` | `<Name>.response.ts` (`parse*` / `safeParse*`) per **responding `template.prompt`** — one carrying `@responseRef` (ADR-0052: this tier is INBOUND; `template.output` is outbound only and emits nothing here). Siblings: `outputPrompt()` → `<Name>.responseFormat.ts` (the FR-010 output-format fragment, presentation via `@promptStyle`), `extractor()` → `<Name>.extractor.ts` (the tolerant `extract` mapper). |
 | `callableFile()` | `<Entity>.callable.ts` — an FR-015 `call<Entity>` wrapper for a `source.rdb` `@kind: storedProc`/`tableFunction` (args from the `@parameterRef` value object, in declaration order) |
-| `namesFile()` | `<Entity>.names.ts` — `export const <Entity>Names`, mirroring the object's metadata tree. Every node carries its own `type`/`subType`/`name`; `name` is the OBJECT's name, and a physical name sits under the key naming what it is: `sources.<role>.{table,view,materializedView,proc,function}` (`<role>` is `primary` or `replica`, so a write-through entity's read view has a slot), plus `sources.<role>.{kind,schema}`, `fields.<field>.{name,column}`, and `identities.<name>` / `indexes.<name>` carrying `.index` (the database index name) for `identity.secondary` and `index.lookup`. No `readOnly` — it was derived from `kind`, never declared. Emitted for every object with a declared or inherited primary source, PLUS a fragment for any abstract base such an object extends (columns only, `sources: {}` — it has no table and must never acquire one). An artifact whose object extends another spreads the parent's collections rather than restating them, and a TPH subtype spreads `...AuthNames.sources` too, since it shares its base's table. With this generator in the run, **no generated TypeScript spells a physical name at all** — table, view, proc, column, schema and index name all travel as references; drop it from the suite and they fall back to literals. |
+| `namesFile()` | `<Entity>.names.ts` — `export const <Entity>Names`, mirroring the object's metadata tree. Every node carries its own `type`/`subType`/`name`; `name` is the OBJECT's name, and a physical name sits under the key naming what it is: `sources.<role>.{table,view,materializedView,proc,function}` (`<role>` is `primary` or `replica`, so a write-through entity's read view has a slot), plus `sources.<role>.{kind,schema}`, `fields.<field>.{name,column}` (a derived `origin.*` field of an entity read from its table has no `fields` entry, since it is no column of that table; a projection's or write-through entity's derived field is a column of its view and keeps one), and `identities.<name>` / `indexes.<name>` carrying `.index` (the database index name) for `identity.secondary` and `index.lookup`. No `readOnly` — it was derived from `kind`, never declared. Emitted for every object with a declared or inherited primary source, PLUS a fragment for any abstract base such an object extends (columns only, `sources: {}` — it has no table and must never acquire one). An artifact whose object extends another spreads the parent's collections rather than restating them, and a TPH subtype spreads `...AuthNames.sources` too, since it shares its base's table. With this generator in the run, **no generated TypeScript spells a physical name at all** — table, view, proc, column, schema and index name all travel as references; drop it from the suite and they fall back to literals. |
 
 **Projections (read-only views).** For an `object.projection` (a read-only `source.rdb`
 `@kind: view` child), `entityFile()` emits a `pgView(...)` + read-only Zod + a read-only
@@ -215,7 +223,7 @@ view binding, Zod read schema, row type, descriptor, filter and sort allowlists)
 `<R>.queries.ts` (`list…` only, no by-id), `<R>.routes.ts` (and `<R>.routes.hono.ts` from
 `routesFileHono()`): GET list, `POST` answers 405, no `/:id`; `<R>.names.ts`; and the barrel
 export. Every derived field with filter operators is filterable and sortable. The UI tier
-writes the list hook and nothing else: `<R>.hooks.ts` (`use<R>List`, typed with the report's
+writes the list hook and nothing else: `<R>.hooks.ts` (`use` + the plural of the name (`useMemberUtilizations` for `MemberUtilization`), or `use<R>List` when the name's plural is the name itself (`useSeriesList`), typed with the report's
 filter, no detail or mutation hook) and its `<R>.meta.ts` descriptor, and `agent/ui.md` lists
 the report. The hook generator gates on `servesClientHooks`, which is true for a served
 report; the grid generators gate on `servesClientTier`, which is false, so there is no grid,
@@ -224,6 +232,14 @@ report hook until you resync it (`meta eject`). On SQLite a decimal field of a r
 `avg`, a ratio) is sent as a string, as on Postgres: the route passes `decimalColumns` to the
 mount. A report with no view source, or an abstract one, generates nothing. The route and
 contract: `references/reporting.md` in the `metaobjects-authoring` skill.
+
+**Contract emitters (`jsonSchemaFile()`, `openApiFile()`), from 1.2.1.** Reference helpers that
+write the REST contract as standard documents. `contract-schema` writes JSON Schema 2020-12 for each
+object's read, create and update shapes (`profile: "strict"` for a structured-output subset), and
+`openapi` writes one OpenAPI 3.1 document. Opt-in: import them from
+`@metaobjectsdev/codegen-ts/generators`, or `meta eject contract-schema openapi` to own them, and
+`verify --codegen` gates the output. A project that publishes the contract should fix `wire.decimals`
+and `wire.nullMembers`. Details: `docs/features/contract-emitters.md`.
 
 **Cube export (`cubeModel()`).** A reference helper that writes the reporting vocabulary
 (`dimension.*`, `measure.*`, `segment.filter`, a served `object.report`) as Cube data-model files,
@@ -306,16 +322,16 @@ npx meta gen Author Post     # scope to named entities
 Generated files carry an `@generated by @metaobjectsdev/codegen-ts` header. It is
 **informational** — the write decision never reads it. `.metaobjects/.gen-state/`
 decides: the snapshot body if this machine has one (three-way merge), otherwise the
-committed `.hashes.json` (byte-for-byte what it wrote ⇒ overwrite; anything else ⇒
+committed `.hashes/` (byte-for-byte what it wrote ⇒ overwrite; anything else ⇒
 refused, path named, exit 1). So the merge is machine-local: a file you edited and
 pushed is REFUSED on a fresh clone or in CI, not merged. Recovery is in
 `docs/features/own-your-codegen.md`.
 
 A project with NO manifest at all (it predates the manifest being committed) is a
 different case with a different fix: every stale file refuses, and a run where everything
-refuses writes no manifest — so "commit `.hashes.json`" has nothing to commit. Run
+refuses writes no manifest — so "commit `.hashes/`" has nothing to commit. Run
 `meta gen --baseline=adopt` once: it records the files you have as the merge base and
-writes nothing, leaving exactly one file to commit; the next `meta gen` is then the
+writes nothing, leaving the manifest to commit; the next `meta gen` is then the
 regeneration, as its own reviewable diff. Adopting declares those files to BE generated
 output, so an edit already inside one is part of the base and that regeneration replaces
 it — `--baseline=fresh` + `git checkout` is the sequence that KEEPS an edit.

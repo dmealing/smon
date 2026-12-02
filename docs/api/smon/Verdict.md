@@ -2,8 +2,6 @@
 
 # Verdict API
 
-**Model / metadata:** [Verdict](../Verdict.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Model

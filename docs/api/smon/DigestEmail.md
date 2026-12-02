@@ -2,8 +2,6 @@
 
 # DigestEmail API
 
-**Model / metadata:** [DigestEmail](../DigestEmail.md)
-
 > Import paths are relative to your generated-output directory.
 
 ## Setup

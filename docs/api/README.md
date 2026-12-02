@@ -6,16 +6,16 @@ Generated public API surface, one page per entity and output template.
 
 ## Entities
 
-- [AlertPayload](./AlertPayload.md) — model (1 symbol)
-- [DigestPayload](./DigestPayload.md) — model (1 symbol)
-- [EnrichmentInput](./EnrichmentInput.md) — model (1 symbol)
-- [HeartbeatPayload](./HeartbeatPayload.md) — model (1 symbol)
-- [ProbeState](./ProbeState.md) — model (1 symbol)
-- [Transition](./Transition.md) — model (1 symbol)
-- [Verdict](./Verdict.md) — model (1 symbol)
+- [AlertPayload](./smon/AlertPayload.md) — model (1 symbol)
+- [DigestPayload](./smon/DigestPayload.md) — model (1 symbol)
+- [EnrichmentInput](./smon/EnrichmentInput.md) — model (1 symbol)
+- [HeartbeatPayload](./smon/HeartbeatPayload.md) — model (1 symbol)
+- [ProbeState](./smon/ProbeState.md) — model (1 symbol)
+- [Transition](./smon/Transition.md) — model (1 symbol)
+- [Verdict](./smon/Verdict.md) — model (1 symbol)
 
 ## Templates
 
-- [AlertEmail](./AlertEmail.md) — render (1 symbol)
-- [DigestEmail](./DigestEmail.md) — render (1 symbol)
-- [EnrichmentPrompt](./EnrichmentPrompt.md) — prompt (1 symbol)
+- [AlertEmail](./smon/AlertEmail.md) — render (1 symbol)
+- [DigestEmail](./smon/DigestEmail.md) — render (1 symbol)
+- [EnrichmentPrompt](./smon/EnrichmentPrompt.md) — prompt (1 symbol)

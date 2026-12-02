@@ -178,9 +178,11 @@ The same two tables, generated from the same metadata, are published as referenc
 
 - **Generated monitoring reference:** [`docs/generated/monitoring.md`](docs/generated/monitoring.md)
   — emitted by `bun run gen` (smon's own `codegen/generators/monitor-docs.ts`).
-- **Generated model + API reference:** [`docs/README.md`](docs/README.md) and
+- **Generated model + API reference:** the model explorer
+  ([`docs/site/index.html`](docs/site/index.html), open it in a browser) and
   [`docs/api/AGENT-API.md`](docs/api/AGENT-API.md) — emitted by `bun run gen`
-  (`docsFile()` / `apiDocsFile()`), one page per `object.value` and per template, plus a
+  (`docsSiteFile()` / `apiDocsFile()`), the explorer covering every `object.value` and
+  template, plus one API page per object under `docs/api/smon/` and a
   call-it-exactly-as-written API page. Both directories are gated by CI's `bun run gen`
   + no-diff step: a model change without a regen fails there.
 

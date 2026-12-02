@@ -39,13 +39,20 @@ such, surfaced in the roadmap, but **non-failing** (the code works; the form is 
   URL validation) — a distinct native type + behavior is a subtype, not a validated string.
 - A `field.string` that **holds an IP address** → recommend **`field.inet`** (native IP type;
   Postgres `inet` column).
+- A `field.string` (or a CLR/JVM type override) that **holds a time span** (`TimeSpan`, an
+  `interval` column, "seconds until…") → recommend **`field.duration`** (native duration type;
+  Postgres `interval` column; ISO-8601 on the wire). Not a calendar span: months and years
+  are not durations.
 
 **Custom-provider vocabulary (adopters who register their own types/attrs):** check
 new/custom vocab against the ADR-0037 procedure (advisory) — e.g. *a custom subtype
 that differs from an existing one only by a property should be an attribute, not a
 subtype*; an email/hostname string-validation is an **attribute** (`@stringFormat`,
 native type unchanged), while a URL or IP is a **native type** (`field.uri` /
-`field.inet`, a subtype). Recommend re-shaping against the ordered test.
+`field.inet`, a subtype). Recommend re-shaping against the ordered test. Also advisory:
+custom vocabulary that names a product, a version or a step, a subtype only one node could
+ever be, or things flattened into list attributes (the `metaobjects-authoring` skill's
+`references/semantic-modelling.md`).
 
 **Hand-rolled reverse-query repository methods (ADR-0038) → recommend the generated reverse
 FK finder.** Reverse navigation — *"find all the rows that reference this one"* — is now

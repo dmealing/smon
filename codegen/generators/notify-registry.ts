@@ -27,7 +27,8 @@
 // here is a stub Task 9 must delete.
 
 import { stripPackage, type MetaData } from "@metaobjectsdev/metadata";
-import { formatTs, GENERATED_HEADER, GENERATED_EDIT_NOTE, type Generator } from "@metaobjectsdev/codegen-ts";
+import { GENERATED_HEADER, GENERATED_EDIT_NOTE, type Generator } from "@metaobjectsdev/codegen-ts";
+import { arrayProperty, objectKey } from "./ts-literal";
 
 const TYPE_ADAPTER = "adapter";
 const ADAPTER_SUBTYPE_NOTIFY = "notify";
@@ -70,10 +71,10 @@ function renderAdapterEntry(node: MetaData): string {
     `    kind: ${JSON.stringify(kind)},`,
     `    payloadRef: ${JSON.stringify(payloadRef)},`,
     ...(digestPayloadRef !== undefined ? [`    digestPayloadRef: ${JSON.stringify(digestPayloadRef)},`] : []),
-    `    requiredConfig: ${JSON.stringify(requiredConfig)},`,
-    `    optionalConfig: ${JSON.stringify(optionalConfig)},`,
+    arrayProperty("    ", "requiredConfig", requiredConfig),
+    arrayProperty("    ", "optionalConfig", optionalConfig),
   ];
-  return `  ${JSON.stringify(key)}: {\n${lines.join("\n")}\n  },`;
+  return `  ${objectKey(key)}: {\n${lines.join("\n")}\n  },`;
 }
 
 function renderRegistryData(adapters: readonly MetaData[]): string {
@@ -103,7 +104,10 @@ ${entries}
 export type AdapterName = keyof typeof ADAPTERS;
 
 /** requiredConfig keys for \`name\` whose value is absent/empty in \`env\`. */
-export function missingAdapterConfig(name: AdapterName, env: NodeJS.ProcessEnv): string[] {
+export function missingAdapterConfig(
+  name: AdapterName,
+  env: NodeJS.ProcessEnv,
+): string[] {
   return ADAPTERS[name].requiredConfig.filter((key) => {
     const value = env[key];
     return value === undefined || value === "";
@@ -120,7 +124,7 @@ export function notifyRegistry(): Generator {
       return [
         {
           path: "notify/registry.data.ts",
-          content: await formatTs(renderRegistryData(adapters)),
+          content: renderRegistryData(adapters),
         },
       ];
     },
