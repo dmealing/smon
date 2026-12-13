@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generatedBy": "1.3.0",
-  "contentHash": "fdb20af75e9580b6d0e8bd17450b2f366b59d61f062b65badfb28eb564339108",
+  "generatedBy": "1.3.4",
+  "contentHash": "2d57867ae7d31a2338f8d2e69d2d428f95cd580036003164ca969a1730c05512",
   "servers": [
     "typescript"
   ],
@@ -34,7 +34,7 @@
     ".claude/skills/metaobjects-authoring/references/semantic-modelling.md": "1feef7a3029f5727b8e1d59d243e05b8b0e173f547ce32e908433cda80942169",
     ".claude/skills/metaobjects-authoring/references/sources.md": "123dcfb6c65640a0f6878a510585f424c60b30505ce42e999a4c59a6f38c3a06",
     ".claude/skills/metaobjects-authoring/references/typescript-providers.md": "1399adab2fdce628d29d4e42a5e4936f3f5b72d6ea45c54ef398b7e986e68b56",
-    ".claude/skills/metaobjects-codegen/SKILL.md": "28043e5c991a566db8b9f2b31389add2d17a91cf18be5fb64680d702a748f6c7",
+    ".claude/skills/metaobjects-codegen/SKILL.md": "36832b85f515ef540d925b2627affe91fdec61114fe9bde30976b5f32565796f",
     ".claude/skills/metaobjects-codegen/references/any-stack.md": "4426fbef79f236fb7d33a457fc15f1ab070ab4e705913971533df506f14ec163",
     ".claude/skills/metaobjects-codegen/references/choosing-layers.md": "8cd1bca8a659b6efc35e31b3dfbe2c5da75f418445a6f1a5eef48fb266faf640",
     ".claude/skills/metaobjects-codegen/references/dependencies-and-shared-models.md": "58d380101a100501600c318f6d31f49baa663fe003acc8711ba6bc041612421a",
@@ -42,7 +42,7 @@
     ".claude/skills/metaobjects-codegen/references/physical-names.md": "c37f1e343d6e28322f7d47e5d23205a23a49bc9e0985c8b7d99b5bb7d72868f3",
     ".claude/skills/metaobjects-codegen/references/principles.md": "842f73c0d880bcce005f7cfa93f85f7eb33e8506f9e227496fd66a2440c6fc53",
     ".claude/skills/metaobjects-codegen/references/template-or-code.md": "60ab1d9a63aff1f84968321ccd23a023846a891a62e608ad63a613e15e145380",
-    ".claude/skills/metaobjects-codegen/references/typescript-docs.md": "27599175fd6f7984e78d2d1f010497f132dcff658e0b5760d3c9a697d434154e",
+    ".claude/skills/metaobjects-codegen/references/typescript-docs.md": "7880da4ac6a5876560920332c98ff45d9ec9bd1f84824f380414ea6d54da5c34",
     ".claude/skills/metaobjects-codegen/references/typescript-document-store.md": "c7994468651aa905fe9201b54f37fa9a41241e2075892b40e42fb4846f0213f0",
     ".claude/skills/metaobjects-codegen/references/typescript-mysql.md": "b55c2620ee7609d374810d04dfcbccce8909c98e4ad7bc0f707c8c0b6e96b367",
     ".claude/skills/metaobjects-codegen/references/typescript-prisma.md": "1e292839ec10ca121ead9a4639856a86f5689dd73dddd00f98e55131e57ed1ce",
@@ -57,7 +57,7 @@
     ".claude/skills/metaobjects-verify/SKILL.md": "08e1de86f82554ae425d6c0b643a0d2e4ac3c7c371537508ab2b575e00d94cbb",
     ".claude/skills/metaobjects-verify/references/migration.md": "432f9889e514face5c76bd501a27af25965e9896375884623702cd9303c99aaf",
     ".claude/skills/metaobjects-verify/references/requirements.md": "0ee567e8d039312dfac90bdc76d7a4dabaa1369d1c6b78f91ba5d548ca6e92a1",
-    ".claude/skills/metaobjects-verify/references/upgrading.md": "35d45819a7c12e92a1ffb933c8e1e6a52bc011abb14bdb73fca58d22327e55a0",
+    ".claude/skills/metaobjects-verify/references/upgrading.md": "14ecc6eab2661b9f7acd9d67588e1d1fe7139d0ea8b84fc13148340cce2c6018",
     ".metaobjects/AGENTS.md": "5a70c10e4efffa866c800b60b2fa0749274c36a526db25ca4bb0ddad799a2a2b"
   }
 }

@@ -5,14 +5,14 @@
     "": {
       "name": "smon",
       "dependencies": {
-        "@metaobjectsdev/metadata": "1.3.0",
-        "@metaobjectsdev/render": "1.3.0",
-        "@metaobjectsdev/runtime-ts": "1.3.0",
+        "@metaobjectsdev/metadata": "1.3.4",
+        "@metaobjectsdev/render": "1.3.4",
+        "@metaobjectsdev/runtime-ts": "1.3.4",
         "zod": "^3.25.76",
       },
       "devDependencies": {
-        "@metaobjectsdev/cli": "1.3.0",
-        "@metaobjectsdev/codegen-ts": "1.3.0",
+        "@metaobjectsdev/cli": "1.3.4",
+        "@metaobjectsdev/codegen-ts": "1.3.4",
         "@types/bun": "latest",
       },
       "peerDependencies": {
@@ -23,25 +23,25 @@
   "packages": {
     "@iarna/toml": ["@iarna/toml@2.2.5", "", {}, "sha512-trnsAYxU3xnS1gPHPyU961coFyLkh4gAD/0zQ5mymY4yOZ+CYvsPqUbOFSw0aDM4y0tV7tiFxL/1XfXPNC6IPg=="],
 
-    "@metaobjectsdev/cli": ["@metaobjectsdev/cli@1.3.0", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.0", "@metaobjectsdev/codegen-ts-react": "1.3.0", "@metaobjectsdev/codegen-ts-tanstack": "1.3.0", "@metaobjectsdev/docs-site": "1.3.0", "@metaobjectsdev/metadata": "1.3.0", "@metaobjectsdev/migrate-ts": "1.3.0", "@metaobjectsdev/render": "1.3.0", "@metaobjectsdev/runtime-ts": "1.3.0", "@metaobjectsdev/sdk": "1.3.0", "@toon-format/toon": "^2.3.0", "jiti": "^2.4.0" }, "peerDependencies": { "@libsql/kysely-libsql": ">=0.4.0 <0.5.0", "kysely": ">=0.27.0 <0.30.0", "pg": ">=8.0.0 <9.0.0" }, "optionalPeers": ["@libsql/kysely-libsql", "pg"], "bin": { "meta": "dist/bin/meta.js" } }, "sha512-YlsRStRT4rv/o9hX5GG8ZQjoN1inZTT8NsVED0qboKmEqi6CA1wQJETYY/x22JfaiScq+y62BNFHYudUvAJ3iQ=="],
+    "@metaobjectsdev/cli": ["@metaobjectsdev/cli@1.3.4", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.4", "@metaobjectsdev/codegen-ts-react": "1.3.4", "@metaobjectsdev/codegen-ts-tanstack": "1.3.4", "@metaobjectsdev/docs-site": "1.3.4", "@metaobjectsdev/metadata": "1.3.4", "@metaobjectsdev/migrate-ts": "1.3.4", "@metaobjectsdev/render": "1.3.4", "@metaobjectsdev/runtime-ts": "1.3.4", "@metaobjectsdev/sdk": "1.3.4", "@toon-format/toon": "^2.3.0", "jiti": "^2.4.0" }, "peerDependencies": { "@libsql/kysely-libsql": ">=0.4.0 <0.5.0", "kysely": ">=0.27.0 <0.30.0", "pg": ">=8.0.0 <9.0.0" }, "optionalPeers": ["@libsql/kysely-libsql", "pg"], "bin": { "meta": "dist/bin/meta.js" } }, "sha512-hxFUjNcBv1sS3qi8Q3LayX6tav53T8Dev+upjQdkBs/bzlm8VSx3dmSZzEys5ouh7zRMBIHHnEgetmIDPKokVA=="],
 
-    "@metaobjectsdev/codegen-ts": ["@metaobjectsdev/codegen-ts@1.3.0", "", { "dependencies": { "@metaobjectsdev/docs-site": "1.3.0", "@metaobjectsdev/metadata": "1.3.0", "@metaobjectsdev/migrate-ts": "1.3.0", "@metaobjectsdev/render": "1.3.0", "@toon-format/toon": "^2.3.0" }, "peerDependencies": { "drizzle-orm": ">=0.38.0 <1.0.0", "zod": ">=3.23.0 <5.0.0" }, "optionalPeers": ["drizzle-orm", "zod"] }, "sha512-dD97tSchngzEgILMM/mUou7CKQSYp8JDLy5msksbJT9aWixiIvAuDJiIf6bwFDcSD2a19lxH+I4UCGorB8+Agw=="],
+    "@metaobjectsdev/codegen-ts": ["@metaobjectsdev/codegen-ts@1.3.4", "", { "dependencies": { "@metaobjectsdev/docs-site": "1.3.4", "@metaobjectsdev/metadata": "1.3.4", "@metaobjectsdev/migrate-ts": "1.3.4", "@metaobjectsdev/render": "1.3.4", "@toon-format/toon": "^2.3.0" }, "peerDependencies": { "drizzle-orm": ">=0.38.0 <1.0.0", "zod": ">=3.23.0 <5.0.0" }, "optionalPeers": ["drizzle-orm", "zod"] }, "sha512-IM5jHw5NqToPsns17jGyIM2oAPIX5c88+gBCa7sun9e8zfHE/uNPJa+EThNsT2MKRB7GTDLzPe7yIuz7wbc8tA=="],
 
-    "@metaobjectsdev/codegen-ts-react": ["@metaobjectsdev/codegen-ts-react@1.3.0", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.0", "@metaobjectsdev/metadata": "1.3.0" } }, "sha512-8IQveOww5y02oyII2lFGMgbsXuSbb82nwd5gVRy/ZtH7/xOl7r5lVBDjLzNboYfZ1sDk0c9SJc1334LcaIL2+Q=="],
+    "@metaobjectsdev/codegen-ts-react": ["@metaobjectsdev/codegen-ts-react@1.3.4", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.4", "@metaobjectsdev/metadata": "1.3.4" } }, "sha512-NRzF/RS5FQe0JyqbeqPBpS4IX1NkK6a9xfcdm4yndL+ysyFzc3abrMl0NioD0Qq6uMKhEebvMeMnTVJOdKN0RA=="],
 
-    "@metaobjectsdev/codegen-ts-tanstack": ["@metaobjectsdev/codegen-ts-tanstack@1.3.0", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.0", "@metaobjectsdev/metadata": "1.3.0" } }, "sha512-kOCDXZ8wX1Ba1Rd5Tk5aavkkE5MPwuQEkK0XExomajbIhhj2kjiidvkK+ZORqYP7sy5SGpSUACa1qRgowmmt4A=="],
+    "@metaobjectsdev/codegen-ts-tanstack": ["@metaobjectsdev/codegen-ts-tanstack@1.3.4", "", { "dependencies": { "@metaobjectsdev/codegen-ts": "1.3.4", "@metaobjectsdev/metadata": "1.3.4" } }, "sha512-2TOcB/kRlZynYTvXuKi/1Du2DRZergKYOLBuPDmQkm38z9OGYKXex177ubnvuhIzUaQ0BjqyNyDejfXfzNIizg=="],
 
-    "@metaobjectsdev/docs-site": ["@metaobjectsdev/docs-site@1.3.0", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.0", "@metaobjectsdev/render": "1.3.0" } }, "sha512-8rdPNh23qjsjcyCvNWyOdkmT/CTEQs3YPL1QoINdi3ghB2kXAa31v+e6eOYqH6uGVpDMjE731ydHeLRInvl4AQ=="],
+    "@metaobjectsdev/docs-site": ["@metaobjectsdev/docs-site@1.3.4", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.4", "@metaobjectsdev/render": "1.3.4" } }, "sha512-1IClyM7uJgYzG7dzL9+Ss5dO2Mjkr69nwfL6dPKwxeBs0WWIaO5cYH5YlXI79PienNZ5Vwi1nB99OJZOpcotDQ=="],
 
-    "@metaobjectsdev/metadata": ["@metaobjectsdev/metadata@1.3.0", "", { "dependencies": { "yaml": "^2.9.0" } }, "sha512-47hqHEDYaIVhGw+Y8Ty11xGcif9JFV6OO7re935N/k+7wmVipo11o0EqII1QVn+5HztLUrG4n9oSMHROTkjIuA=="],
+    "@metaobjectsdev/metadata": ["@metaobjectsdev/metadata@1.3.4", "", { "dependencies": { "yaml": "^2.9.0" } }, "sha512-xna1N7y2xIK1AwyW+vsGls6ciFTmwU5405S78pXBY/wLdd43NDR3dq1QSGtPzDucuVHIjwSlKEgSyMiK5YKT3A=="],
 
-    "@metaobjectsdev/migrate-ts": ["@metaobjectsdev/migrate-ts@1.3.0", "", { "dependencies": { "@iarna/toml": "^2.2.5", "@metaobjectsdev/metadata": "1.3.0" }, "peerDependencies": { "@electric-sql/pglite": ">=0.3.0 <0.6.0", "@libsql/kysely-libsql": ">=0.4.0 <0.5.0", "kysely": ">=0.27.0 <0.30.0" }, "optionalPeers": ["@electric-sql/pglite", "@libsql/kysely-libsql"] }, "sha512-M/2VxtohnFUHmQANX2K31PHOjmUB/DBS6aYlSJXGqY7dEz2ZQyUNtNnROoQQ3na0Z1ineTQ7a+hWBVnxAQ0oQA=="],
+    "@metaobjectsdev/migrate-ts": ["@metaobjectsdev/migrate-ts@1.3.4", "", { "dependencies": { "@iarna/toml": "^2.2.5", "@metaobjectsdev/metadata": "1.3.4" }, "peerDependencies": { "@electric-sql/pglite": ">=0.3.0 <0.6.0", "@libsql/kysely-libsql": ">=0.4.0 <0.5.0", "kysely": ">=0.27.0 <0.30.0" }, "optionalPeers": ["@electric-sql/pglite", "@libsql/kysely-libsql"] }, "sha512-06oT5/HA0Iql3SBgpSww3suSYnn21I68jn+eS6m26ykGuyd9ppW+Ak7a+N4sG7iD4u5gX1oiRHvAJS3kTMzlyg=="],
 
-    "@metaobjectsdev/render": ["@metaobjectsdev/render@1.3.0", "", { "dependencies": { "mustache": "^4.2.0", "nunjucks": "^3.2.4" } }, "sha512-nmr8IM+ORVnaZ9exd+FPAyCg7WDYYZpew3Q2S6n0+14bR5/y4wmDaIOjARMX11o+o3KjElmbBlZRZETkklX3hw=="],
+    "@metaobjectsdev/render": ["@metaobjectsdev/render@1.3.4", "", { "dependencies": { "mustache": "^4.2.0", "nunjucks": "^3.2.4" } }, "sha512-FIOQqZJN14VZaAeA7iNe+syFmdYLixUMQN7hwKnvE2faQjpRecCnOcG2V6AO3Oa5AHMuhpBvS6ReoW0Sd7eKSA=="],
 
-    "@metaobjectsdev/runtime-ts": ["@metaobjectsdev/runtime-ts@1.3.0", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.0", "@metaobjectsdev/render": "1.3.0", "qs": "^6.13.0" }, "peerDependencies": { "drizzle-orm": ">=0.36.0 <1.0.0", "fastify": ">=5.0.0 <6.0.0", "hono": ">=4.0.0 <5.0.0", "kysely": ">=0.27.0 <0.30.0", "zod": ">=3.23.0 <5.0.0" }, "optionalPeers": ["drizzle-orm", "fastify", "hono", "kysely", "zod"] }, "sha512-fKEXRkAmQy5OSjuGkITUL39vAl1w15eh4E1SwA1NZtOAD7ZC/py76DivBmAIPTmmoJiwfj2ENGiV5+qHR+b3lw=="],
+    "@metaobjectsdev/runtime-ts": ["@metaobjectsdev/runtime-ts@1.3.4", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.4", "@metaobjectsdev/render": "1.3.4", "qs": "^6.13.0" }, "peerDependencies": { "drizzle-orm": ">=0.36.0 <1.0.0", "fastify": ">=5.0.0 <6.0.0", "hono": ">=4.0.0 <5.0.0", "kysely": ">=0.27.0 <0.30.0", "zod": ">=3.23.0 <5.0.0" }, "optionalPeers": ["drizzle-orm", "fastify", "hono", "kysely", "zod"] }, "sha512-gFqvwcy3x+TKNSKZNBlcflTMxOVpmKeDnaJYqsDNXP//7Wm+nksWqlOVTbSz9XHJ+3MPhe2O6lXNIRtV7VWAIA=="],
 
-    "@metaobjectsdev/sdk": ["@metaobjectsdev/sdk@1.3.0", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.0", "yaml": "^2.9.0", "zod": "^4.6.6" } }, "sha512-QzwHvrZ3EGo3yDwJTHRvPSFkdr4ZzlLSNbYD0/cXX02S6B0CUMh5shErRFQXl8lC9NunRyfANcI8D5K5m57Suw=="],
+    "@metaobjectsdev/sdk": ["@metaobjectsdev/sdk@1.3.4", "", { "dependencies": { "@metaobjectsdev/metadata": "1.3.4", "yaml": "^2.9.0", "zod": "^4.6.6" } }, "sha512-pY4Fs8iZtuWvwms1fUbnL+SpVv1czzidtHZXY2WaIFcrlXZ195u76G6cQLsH7DBMzelFrl8icmQzr54yeqWgNw=="],
 
     "@toon-format/toon": ["@toon-format/toon@2.3.0", "", {}, "sha512-/Ew9etdRQKVMnm9fDaCG0JjyAOK/O7T0M97oum1aW4W+UR8ZhVVPBanIV7oWgHBiGlnVxV9M55PWQCHofDV07w=="],
 

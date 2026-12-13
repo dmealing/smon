@@ -1,6 +1,6 @@
 ---
 name: metaobjects-codegen
-description: Use when you need ANY output derived from the MetaObjects model — write your own generator (Zod, DTOs, a client, docs, anything) or eject a reference one — and when configuring or running code generation: editing the gen config (metaobjects.config.ts) to choose generators, targets or the SQL dialect (e.g. postgres to sqlite), the gen command, and hand-edit-preserving regeneration.
+description: "Use when you need ANY output derived from the MetaObjects model — write your own generator (Zod, DTOs, a client, docs, anything) or eject a reference one — and when configuring or running code generation: editing the gen config (metaobjects.config.ts) to choose generators, targets or the SQL dialect (e.g. postgres to sqlite), the gen command, and hand-edit-preserving regeneration."
 ---
 
 # MetaObjects code generation
@@ -168,10 +168,10 @@ without typechecking and a wrong accessor runs silently.
 
 Every port's minimal generator and two worked examples to copy (JSON Schema and OpenAPI 3.1)
 are in "Write your own generator":
-<https://github.com/metaobjectsdev/metaobjects/blob/v1.3.0/docs/recipes/write-your-own-generator.md>.
+<https://github.com/metaobjectsdev/metaobjects/blob/v1.3.4/docs/recipes/write-your-own-generator.md>.
 For those two documents themselves, the stock `contract-schema` and `openapi` generators emit
 them from 1.2.1, run through the Node `meta` CLI on any port:
-<https://github.com/metaobjectsdev/metaobjects/blob/v1.3.0/docs/features/contract-emitters.md>.
+<https://github.com/metaobjectsdev/metaobjects/blob/v1.3.4/docs/features/contract-emitters.md>.
 
 ## Selecting generators
 
@@ -368,7 +368,7 @@ resolver is refused.
 ## Upgrading a project from 1.0 to 1.1
 
 Read the upgrade guide,
-https://github.com/metaobjectsdev/metaobjects/blob/v1.3.0/docs/features/migrations/upgrading-1.0-to-1.1.md,
+https://github.com/metaobjectsdev/metaobjects/blob/v1.3.4/docs/features/migrations/upgrading-1.0-to-1.1.md,
 before the first `gen`, for every port the project uses: the build can stay green while the
 result is wrong. It lists the steps in order and every change that needs action.
 
@@ -390,4 +390,4 @@ result is wrong. It lists the steps in order and every change that needs action.
   `mvn metaobjects:eject -Dlist=true` in Java and Kotlin) reports each copy that differs
   from the reference. `eject <name> --force` takes the new reference for a copy you never
   edited; a copy you edited is three-way merged. Steps for 1.0.x:
-  https://github.com/metaobjectsdev/metaobjects/blob/v1.3.0/docs/features/migrations/upgrading-within-1.0.md.
+  https://github.com/metaobjectsdev/metaobjects/blob/v1.3.4/docs/features/migrations/upgrading-within-1.0.md.
