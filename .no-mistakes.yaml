@@ -1,0 +1,7 @@
+# no-mistakes pipeline configuration.
+# Run this repository's own test suite directly; no AI testing agent.
+commands:
+  test: "bun test"
+
+test:
+  live_evidence: false
