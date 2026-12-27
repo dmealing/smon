@@ -2,6 +2,8 @@
 # Run this repository's own test suite directly; no AI testing agent.
 commands:
   test: "bun test"
+  lint: "bun run typecheck"
 
 test:
   live_evidence: false
+
