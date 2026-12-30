@@ -20,8 +20,8 @@ name: CI
 #        --forbid-hand-edits  any hand edit inside generated code fails. Without it, a hand
 #                     edit is only a notice, so it would pass CI.
 #   3. `bun test` — the full unit/behavior suite (parser, runner, policy, notify adapters,
-#      enrichment, parity-oracle cases) INCLUDING test/drift.test.ts, which proves the two
-#      gates above actually bite by mutating a throwaway copy of this repo four ways.
+#      enrichment, parity-oracle cases) INCLUDING test/drift.test.ts, which proves the
+#      `bun run verify` gate is wired and catches real drift on a throwaway copy of this repo.
 #   4. `bun run build` — produces dist/smon.js (bundled for node runtime semantics).
 #
 # Also: `tsc --noEmit` (`bun run typecheck`) runs before verify, and `bun run build` re-runs
