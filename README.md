@@ -196,6 +196,8 @@ cases for bugs found along the way). Deployment tooling (installing `dist/smon.j
 host, per-host configuration, and retiring the legacy bash implementation it's ported
 from) is out of scope for this repository and tracked separately.
 
+Using smon? [Tell us what you're building](https://github.com/dmealing/smon/issues/new), and star the project if it helps you.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
